@@ -1,5 +1,51 @@
 const initialWork = [
   [
+    37,
+    "Run, or extend, the \"run it and fix it\" test",
+    [
+      "help wanted",
+      "GPU",
+      "evaluation"
+    ]
+  ],
+  [
+    36,
+    "Build small project bug-fix tasks with runnable tests",
+    [
+      "help wanted",
+      "good first issue",
+      "no GPU",
+      "evaluation"
+    ]
+  ],
+  [
+    35,
+    "Test public Qwen4 adapters on Unbound at several strengths",
+    [
+      "help wanted",
+      "GPU",
+      "evaluation"
+    ]
+  ],
+  [
+    34,
+    "Test masking the teacher's thinking during training",
+    [
+      "help wanted",
+      "large GPU",
+      "training"
+    ]
+  ],
+  [
+    33,
+    "Train on the model's own good and bad answers",
+    [
+      "help wanted",
+      "GPU",
+      "training"
+    ]
+  ],
+  [
     17,
     "Audit data provenance and prevent split leakage",
     [

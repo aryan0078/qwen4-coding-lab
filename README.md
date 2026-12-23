@@ -1,6 +1,6 @@
 # Qwen4 Coding Lab
 
-[Project website](https://aryan0078.github.io/qwen4-coding-lab/) · [Hugging Face](https://huggingface.co/aryan0078/qwen4-coding-lab) · [Goal tracker](https://github.com/aryan0078/qwen4-coding-lab/issues/18) · [Open tasks](https://aryan0078.github.io/qwen4-coding-lab/#work) · [Report a run](docs/REPORTING.md) · [Colab guide](docs/COLAB.md) · [AI guide](docs/AI_GUIDE.md) · [Credits](CREDITS.md)
+[Project website](https://aryan0078.github.io/qwen4-coding-lab/) · [Hugging Face](https://huggingface.co/aryan0078/qwen4-coding-lab) · [Goal tracker](https://github.com/aryan0078/qwen4-coding-lab/issues/18) · [Open tasks](https://aryan0078.github.io/qwen4-coding-lab/#work) · [Findings](docs/FINDINGS.md) · [Report a run](docs/REPORTING.md) · [Colab guide](docs/COLAB.md) · [AI guide](docs/AI_GUIDE.md) · [Credits](CREDITS.md)
 
 [![Sponsor](docs/assets/sponsor.svg)](https://github.com/sponsors/aryan0078?frequency=recurring) [![Buy me a coffee](docs/assets/coffee.svg)](https://github.com/sponsors/aryan0078?frequency=one-time)
 
@@ -8,11 +8,13 @@ Choose a monthly sponsorship or a one-time coffee through GitHub Sponsors. You c
 
 ## Goal
 
-**Make Qwen4-35B-A3B-Unbound solve unfamiliar coding tasks more reliably on consumer hardware, then measure how close it gets to Claude Opus 5.5 at a fixed budget.** We study multi-file engineering, frontend and full-stack work, and algorithms. We will test whether learning from failed edits and adapting Qwen4’s n-gram memory reader improve one-attempt solutions.
+**Make Qwen4-35B-A3B-Unbound solve unfamiliar coding tasks more reliably on consumer hardware, then measure how close it gets to Claude Opus 5.5 at a fixed budget.** We study multi-file engineering, frontend and full-stack work, and algorithms. Our first two training pilots made it worse, so the next step is learning from the model’s own answers. [What we learned](docs/FINDINGS.md)
 
 1. **Establish a baseline.** The [first milestone](https://github.com/aryan0078/qwen4-coding-lab/milestone/1) needs eight development tasks per track and two independent reproductions.
 2. **Demonstrate improvement.** On fresh tasks, target at least five percentage points above unchanged Unbound, with a paired 95% interval above zero, no track down more than three points by point estimate and no new blocking tool failures.
 3. **Measure the remaining gap.** Reserve a parity claim for a preregistered independent comparison whose entire paired 95% interval lies within ±3 percentage points of Opus on the declared task mix. Recheck the final deployment on consumer GPUs.
+
+**Release rule.** We publish a trained version only if it passes more tasks than the unchanged model in the same test, without more cut-off answers. None has yet.
 
 ## How we protect unseen tasks
 
@@ -24,6 +26,8 @@ All public scores are development results. The [data separation protocol](docs/D
 
 Both suites use small, self-contained tasks. We have not tested large codebases or long agent work.
 
+**Training has not helped yet.** Over five rounds of 30 tasks, unchanged Unbound passed **90 of 150** and our project-trained pilot passed **54 of 150**. It often kept thinking until it ran out of room. [Evidence](docs/results/2026-12-24-three-way/README.md) · [What we learned](docs/FINDINGS.md)
+
 **On the easier core-v2 tasks: Unbound 15/18 (83.3%), Opus 5.5 18/18 (100%).** This first matched run puts Unbound [16.7 points behind](https://aryan0078.github.io/qwen4-coding-lab/#scores). Opus solved every task, so the real gap may be larger. Opus ran through Claude Code, not the API. [Paired evidence](reports/aryan0078/20261222-core-v2-opus-01/README.md)
 
 An earlier Unbound-only run scored [**14/18 passed · 77.8%**](reports/aryan0078/20261222-core-v2/README.md) on core-v2 by [@aryan0078](https://github.com/aryan0078), 22 December 2026. Four slots, 92.3 seconds of inference, one attempt per task. [Full run evidence](reports/aryan0078/20261222-core-v2/README.md) · [Contributor runs](https://aryan0078.github.io/qwen4-coding-lab/#runs)
@@ -34,7 +38,7 @@ An earlier Unbound-only run scored [**14/18 passed · 77.8%**](reports/aryan0078
 
 Seventeen of 18 answers used Markdown fences. The same responses scored 0/18 as raw Python. The grader now extracts a single Python block and records both outcomes. The [first strict run](docs/results/2026-12-22-unbound/README.md) stays archived. The model and serving settings were unchanged.
 
-The [public results panel](https://aryan0078.github.io/qwen4-coding-lab/#scores) separates published stock settings from community runs. Our reference machine has two RTX 3060 GPUs with 12 GiB each, 61 GiB usable system RAM and QEngine v2.4.0 running Unbound v1.4 A-KF at 256K context. Training and new weights remain proposed work.
+The [public results panel](https://aryan0078.github.io/qwen4-coding-lab/#scores) separates published stock settings from community runs. Our reference machine has two RTX 3060 GPUs with 12 GiB each, 61 GiB usable system RAM and QEngine v2.4.0 running Unbound v1.4 A-KF at 256K context. No trained weights have been released.
 
 [Research plan](docs/PLAN.md) · [Contribution guide](CONTRIBUTING.md) · [Run protocol](docs/RUNS.md) · [Agent instructions](AGENTS.md)
 
@@ -98,6 +102,8 @@ This sends six short public code-reading prompts, with up to 1,024 generated tok
 | Consumer GPU or existing endpoint | Check the serving stack. Contribute matched baseline runs once the pilot pack is frozen. |
 | Large-memory GPU or multi-GPU host | Validate BF16 against quantized inference, profile a ten-step training run, or produce independently verified recovery examples. |
 | Cluster | Replicate seeds and matched controls, run paired task shards, or train the memory reader against a capacity-matched control. |
+
+**Most useful right now:** the [five tasks that follow from our findings](docs/FINDINGS.md#where-you-can-help).
 
 [Pick a work item](https://github.com/aryan0078/qwen4-coding-lab/issues). Comment with the experiment, hardware class, time budget and proposed shard. Keep control of your own machines. We do not need access credentials or an internet-facing model server.
 

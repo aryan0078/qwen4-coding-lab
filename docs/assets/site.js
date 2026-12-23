@@ -18,7 +18,7 @@ function render(){
   const rows = board.filter(([id,title,labels]) =>
     (selected==='All tasks' || labels.includes(categories[selected])) &&
     ('#'+id+' '+title+' '+labels.join(' ')).toLowerCase().includes(q));
-  const priority = [6,3,7,12,10,8,14,16,17];
+  const priority = [36,37,35,33,34,6,7,12,8,10,3,14,16,17];
   const rank = n => priority.includes(n) ? priority.indexOf(n) : 100+n;
   rows.sort((a,b) => rank(a[0])-rank(b[0]));
   $('#count').textContent = rows.length;
