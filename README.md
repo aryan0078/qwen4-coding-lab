@@ -1,6 +1,6 @@
 # Qwen4 Coding Lab
 
-[Project website](https://aryan0078.github.io/qwen4-coding-lab/) · [Goal tracker](https://github.com/aryan0078/qwen4-coding-lab/issues/18) · [Open tasks](https://aryan0078.github.io/qwen4-coding-lab/#work) · [Report a run](docs/REPORTING.md) · [Colab guide](docs/COLAB.md) · [AI guide](docs/AI_GUIDE.md) · [Credits](CREDITS.md)
+[Project website](https://aryan0078.github.io/qwen4-coding-lab/) · [Hugging Face](https://huggingface.co/aryan0078/qwen4-coding-lab) · [Goal tracker](https://github.com/aryan0078/qwen4-coding-lab/issues/18) · [Open tasks](https://aryan0078.github.io/qwen4-coding-lab/#work) · [Report a run](docs/REPORTING.md) · [Colab guide](docs/COLAB.md) · [AI guide](docs/AI_GUIDE.md) · [Credits](CREDITS.md)
 
 [![Sponsor](docs/assets/sponsor.svg)](https://github.com/sponsors/aryan0078?frequency=recurring) [![Buy me a coffee](docs/assets/coffee.svg)](https://github.com/sponsors/aryan0078?frequency=one-time)
 
