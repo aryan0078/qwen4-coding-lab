@@ -28,7 +28,7 @@ URL = f"https://huggingface.co/datasets/{DATASET}/resolve/{REVISION}/test.jsonl"
 CACHE = ROOT / "runs/open-tests/humanevalplus.jsonl"
 CASES = 125033
 IDS = [f"HumanEval/{n}" for n in range(164)]
-MAX_TOKENS = 4096
+MAX_TOKENS = 16384
 SKIPPED_ROOTS = (275, 283, 714, 792)  # HumanEval/32
 PREFIX = ("Return Python 3.12 source only, using the standard library. Complete the function "
           "below. Return the whole self-contained program with its imports and any helper "
@@ -165,9 +165,9 @@ def load_tasks():
     return tasks
 
 
-def protocol():
+def protocol(max_tokens=MAX_TOKENS):
     p = dict(version="open-tests-v1", suite=SUITE, dataset=DATASET, revision=REVISION,
-             dataset_sha256=SHA256, image=bench.IMAGE, max_tokens=MAX_TOKENS,
+             dataset_sha256=SHA256, image=bench.IMAGE, max_tokens=max_tokens,
              extraction="single-python-fence-v1")
     return dict(p, digest=hashlib.sha256(bench.canonical([p, PREFIX, WRAPPER, SKIPPED_ROOTS]).encode()).hexdigest())
 

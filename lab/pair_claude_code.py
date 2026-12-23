@@ -46,7 +46,7 @@ def read(lines):
     raise RuntimeError("No complete reply")
 
 
-def ask(task, claude, cap=4096):
+def ask(task, claude, cap=16384):
     """One fresh session in an empty folder, with no tools, settings or project files."""
     env = {k: os.environ[k] for k in ("HOME", "USER", "PATH") if k in os.environ}
     env.update(TERM="dumb", CLAUDE_CODE_MAX_OUTPUT_TOKENS=str(cap))
@@ -54,7 +54,7 @@ def ask(task, claude, cap=4096):
     with tempfile.TemporaryDirectory() as empty:
         process = subprocess.Popen([claude, *FLAGS], cwd=empty, env=env, text=True, stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        timer = threading.Timer(300, process.kill)
+        timer = threading.Timer(900, process.kill)
         timer.start()
         try:
             process.stdin.write(task.get("prefix", bench.PREFIX) + task["prompt"])

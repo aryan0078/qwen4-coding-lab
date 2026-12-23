@@ -1,0 +1,9 @@
+{
+  "name": "aryan0078",
+  "model": "Qwen4-35B-A3B-Unbound v1.4 A-KF",
+  "hardware": "2 × RTX 3060, 12 GiB each",
+  "runtime": "QEngine v2.4.0",
+  "commit": "09240bab7a4fa4148d32eaeba13099422bc8105a",
+  "ai_assistance": "Claude Code (Opus 5.6) wrote the tasks and scripts, operated the run and wrote this report.",
+  "opus_via": "Claude Code 2.1.354"
+}

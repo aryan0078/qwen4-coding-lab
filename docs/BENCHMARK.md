@@ -6,11 +6,13 @@
 
 **Versions.** Use `--suite benchmarks/core-v1` to reproduce the archived six-task raw Python protocol. The historical [first run](results/2026-12-22-unbound/README.md) stays separate. Default commands use core-v2. The digest changes with version, suite, cases or output cap.
 
+**Token limit.** Every suite gives each answer 16,384 output tokens by default, and thinking counts toward it. Reasoning models often need more than the earlier 4,096. The archived core-v1 keeps 4,096. Runs published with 4,096 stay on the board because none of their answers was cut off, so a higher limit would not have changed them. Each run shows its limit. Set your engine's context window to at least 20,000 tokens per slot.
+
 ## Harder tasks: hard-v1
 
 `core-v2` can be solved completely, so it cannot show how far ahead a perfect model is. [`hard-v1`](../benchmarks/hard-v1) is a separate suite of 12 longer tasks. Each asks for a small, exact version of a real system, where one missed rule fails a case.
 
-Each answer may use 16,384 output tokens, thinking included. In a first trial with the 4,096 limit of core-v2, 10 of 12 answers from Unbound and 3 of 12 from Opus 5.5 were cut off, so that trial measured the limit more than the skill.
+In a first trial with a 4,096-token limit, 10 of 12 answers from Unbound and 3 of 12 from Opus 5.5 were cut off, so that trial measured the limit more than the skill.
 
 | Track | Tasks |
 |---|---|
@@ -26,7 +28,7 @@ python3 -m lab.pair_claude_code --suite benchmarks/hard-v1 --base-url http://127
 
 **How answers were checked.** Random inputs were compared with an independent implementation: Git, clang, bash and dash, SQLite, Chrome, Node.js, or brute force for the `algo` tasks. The larger `algo` cases are beyond brute force, so their answers come from the reference alone. In three of 4,000 random grid layouts Chrome skipped a free slot that the CSS rules allow. A second implementation agreed with the reference on 1,500 more layouts. No published case depends on that difference.
 
-**Limits.** Claude Opus 5.6 wrote the briefs, references and cases, which may favor Claude models. Twelve tasks is a small sample, and the suite is public, so later models may have seen it. Never mix or compare hard-v1 and core-v2 scores. The results board accepts core-v2 and HumanEval+ only for now.
+**Limits.** Claude Opus 5.6 wrote the briefs, references and cases, which may favor Claude models. Twelve tasks is a small sample, and the suite is public, so later models may have seen it. Never mix or compare hard-v1 and core-v2 scores. Scores vary between runs, so publish every complete run you make, not only the best. The [totals page](https://aryan0078.github.io/qwen4-coding-lab/results.html) shows the average.
 
 ## Data boundaries
 
@@ -59,7 +61,7 @@ python3 -m lab.bench run --base-url http://127.0.0.1:8000/v1 --model qwen4 --wit
 python3 -m lab compare runs/pair-01/opus.jsonl runs/pair-01/candidate.jsonl
 ```
 
-The runner uses Anthropic Messages with model ID `claude-opus-5-5` and provider-default effort. It checks the returned ID and never silently substitutes another model. The candidate endpoint must return a consistent model ID. Confirm any alias manually. The common limit is 4,096 generated tokens per request including reasoning as enforced by the provider. Changing `--max-tokens` changes the digest. Tokenizers, default effort and compute may differ. There is no claim of equal inference FLOPs or of matching Artificial Analysis settings.
+The runner uses Anthropic Messages with model ID `claude-opus-5-5` and provider-default effort. It checks the returned ID and never silently substitutes another model. The candidate endpoint must return a consistent model ID. Confirm any alias manually. The common limit is 16,384 generated tokens per request, including reasoning, as enforced by the provider. Changing `--max-tokens` changes the digest. Tokenizers, default effort and compute may differ. There is no claim of equal inference FLOPs or of matching Artificial Analysis settings.
 
 Both arms see the exact same task brief, with no cases or reference code in the request. Order alternates by task. The v2 grader accepts raw Python or exactly one complete Markdown block tagged python, python3, py or untagged. Backtick and tilde fences are supported. Surrounding prose is ignored for a single block. Missing closing fences, multiple blocks, other languages, empty submissions and truncations fail. The grader does not repair code or pick a winning snippet. For a fenced reply the same answer is also evaluated verbatim in a separate container. Only the extracted result contributes to the primary score. See `format` and `strict_outcome` in each row. The same parser and limits apply to both endpoints. Truncation, invalid submissions and execution timeouts count as failures. Transport errors abort the comparison. Do not selectively retry failed tasks. Document aborted attempts and start a complete new run in a fresh directory. No generated source or hidden reasoning is persisted by the runner.
 
@@ -71,7 +73,7 @@ Both arms see the exact same task brief, with no cases or reference code in the 
 python3 -m lab.pair_claude_code --base-url http://127.0.0.1:8000/v1 --model qwen4 --author YOUR-HANDLE --out runs/pair-01
 ```
 
-Each task gets a fresh session with no tools or project files, at medium effort and a 4,096-token limit. Claude Code adds several hundred tokens of its own text to each prompt, so this is not identical to an API run. Say so in the report by adding `"opus_via": "Claude Code VERSION"` to `credit.json`. The website shows it beside the gap.
+Each task gets a fresh session with no tools or project files, at medium effort and the same token limit as your model. Claude Code adds several hundred tokens of its own text to each prompt, so this is not identical to an API run. Say so in the report by adding `"opus_via": "Claude Code VERSION"` to `credit.json`. The website shows it beside the gap.
 
 ## Read and publish results
 
@@ -91,7 +93,7 @@ python3 -m lab.open_tests verify
 python3 -m lab.open_tests run --base-url http://127.0.0.1:8000/v1 --model qwen4 --workers 4 --author YOUR-HANDLE --out runs/open-01
 ```
 
-- `check` downloads an 11 MB file from a pinned revision into ignored `runs/` and confirms its SHA-256. `verify` runs every reference and a wrong answer for each task in Docker, which took about a minute on an 8-core laptop. `run` sends 164 requests of up to 4,096 tokens each.
+- `check` downloads an 11 MB file from a pinned revision into ignored `runs/` and confirms its SHA-256. `verify` runs every reference and a wrong answer for each task in Docker, which took about a minute on an 8-core laptop. `run` sends 164 requests of up to 16,384 tokens each.
 - The downloaded Python is read as data on your machine. Model answers and reference code run only in Docker.
 - `run.json` records the lab commit, whether the clone had local changes, and the reasoning setting. Use a clean, public commit. For six tasks with very large answers, the comparison runs inside the container.
 - We changed one task. The published check for `HumanEval/32` cannot accept a correct answer, so we test that the answer is a root of the polynomial. We skip 4 of its 886 inputs because the published reference fails them. The prompt and sandbox also differ from EvalPlus, so do not compare these scores directly with its leaderboard.

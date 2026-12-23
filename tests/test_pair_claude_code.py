@@ -31,7 +31,7 @@ class ClaudeCodeReplies(unittest.TestCase):
                 read(lines)
 
     def test_published_pairs_say_how_opus_ran(self):
-        runs = {r["id"]: r for r in catalog.reports(catalog.ROOT / "reports")[0]}
+        runs = {r["id"]: r for r in catalog.reports(catalog.ROOT / "reports")["core-v2"]}
         pair = runs["20261222-core-v2-opus-01"]
         self.assertEqual((pair["passed"], pair["opus"]), (15, 18))
         self.assertIn("Claude Code", pair["opus_via"])

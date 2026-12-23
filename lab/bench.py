@@ -167,7 +167,7 @@ def request(task, arm, args):
         payload["thinking"] = True
         payload["reasoning_effort"] = os.environ["LAB_REASONING_EFFORT"]
     req = Request(url, canonical(payload).encode(), headers)
-    with build_opener(NoRedirect()).open(req, timeout=300) as response:
+    with build_opener(NoRedirect()).open(req, timeout=1800) as response:
         result = json.load(response)
     returned = result.get("model")
     if not isinstance(returned, str) or not returned or (opus and returned != OPUS):
@@ -277,8 +277,8 @@ def run(tasks, args, protocol):
 
 
 def standard_cap(name):
-    """Output tokens allowed per answer, thinking included. Harder suites need room to finish."""
-    return 16384 if name.startswith("hard-") else 4096
+    """Output tokens allowed per answer, thinking included. The archived core-v1 keeps its old limit."""
+    return 4096 if name == "core-v1" else 16384
 
 
 def make_protocol(tasks, name, max_tokens=None):

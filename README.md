@@ -20,7 +20,11 @@ All public scores are development results. The [data separation protocol](docs/D
 
 ## Latest measured result
 
-**Unbound 15/18 (83.3%), Opus 5.5 18/18 (100%).** This first matched run puts Unbound [16.7 points behind](https://aryan0078.github.io/qwen4-coding-lab/#scores). Opus solved every task, so the real gap may be larger. Opus ran through Claude Code, not the API. [Paired evidence](reports/aryan0078/20261222-core-v2-opus-01/README.md)
+**Unbound is not at Opus 5.5's level.** On the 12 harder [`hard-v1`](docs/BENCHMARK.md#harder-tasks-hard-v1) tasks it got **10 of 60** answers right over five runs: 0, 3, 2, 3 and 2 of 12. Opus got **12 of 12** in its one run. Claude wrote these tasks, which may favor Opus. [Evidence for all five runs](reports/aryan0078/20261222-hard-v1-opus-01/README.md)
+
+Both suites use small, self-contained tasks. We have not tested large codebases or long agent work.
+
+**On the easier core-v2 tasks: Unbound 15/18 (83.3%), Opus 5.5 18/18 (100%).** This first matched run puts Unbound [16.7 points behind](https://aryan0078.github.io/qwen4-coding-lab/#scores). Opus solved every task, so the real gap may be larger. Opus ran through Claude Code, not the API. [Paired evidence](reports/aryan0078/20261222-core-v2-opus-01/README.md)
 
 An earlier Unbound-only run scored [**14/18 passed · 77.8%**](reports/aryan0078/20261222-core-v2/README.md) on core-v2 by [@aryan0078](https://github.com/aryan0078), 22 December 2026. Four slots, 92.3 seconds of inference, one attempt per task. [Full run evidence](reports/aryan0078/20261222-core-v2/README.md) · [Contributor runs](https://aryan0078.github.io/qwen4-coding-lab/#runs)
 

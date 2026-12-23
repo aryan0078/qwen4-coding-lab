@@ -50,7 +50,24 @@ class CatalogChecks(unittest.TestCase):
         self.assertEqual((first["passed"], first["original"], first["hard"], first["strict"],
                           first["fenced"], first["opus"]), (14, 4, 10, 0, 17, None))
         self.assertEqual(first["tracks"], {"web": 6, "algo": 3, "repo": 5})
-        self.assertEqual(catalog.DIGEST, "1aec42e44464c643256d7ecc567c100fe31f5a655144fffaafb5afb0fd30cef9")
+        old = bench.make_protocol(list(catalog.TASKS.values()), "core-v2", 4096)["digest"]
+        self.assertEqual(old, "1aec42e44464c643256d7ecc567c100fe31f5a655144fffaafb5afb0fd30cef9")
+        self.assertEqual(first["limit"], 4096)
+
+    def test_default_leaves_room_to_think(self):
+        from lab import open_tests
+        self.assertEqual([bench.standard_cap(n) for n in ("core-v1", "core-v2", "hard-v1", "new-v1")],
+                         [4096, 16384, 16384, 16384])
+        self.assertEqual(open_tests.protocol()["max_tokens"], 16384)
+
+    def test_no_published_answer_hit_the_old_limit(self):
+        """This is why 4,096-token runs may stay beside 16,384-token runs."""
+        import json
+        from lab import catalog
+        for run in (catalog.ROOT / "reports").glob("*/*/run.json"):
+            if json.loads(run.read_text())["max_tokens"] == 4096:
+                for file in run.parent.glob("*.jsonl"):
+                    self.assertNotIn("truncated", {json.loads(x)["outcome"] for x in file.read_text().splitlines()})
 
     def test_reject_incomplete_or_forged(self):
         import tempfile
@@ -65,4 +82,4 @@ class CatalogChecks(unittest.TestCase):
                           [json.dumps(dict(json.loads(lines[0]), passed=True))]+lines[1:]):
                 path.write_text("\n".join(wrong))
                 with self.assertRaises(ValueError):
-                    catalog.summary(path, "qwen4")
+                    catalog.summary(path, "qwen4", catalog.TASKS, json.loads(lines[0])["protocol"])

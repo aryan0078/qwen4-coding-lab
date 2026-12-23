@@ -42,9 +42,22 @@ def gap(runs, total):
     return text
 
 
-def card(core, opened):
-    data = catalog.totals(core, opened)
-    c, o = data["core"], data["open"]
+def harder(runs, total):
+    """Count every hard-v1 run, never the best one, because scores vary between runs."""
+    pair = next((r for r in runs if r["opus"] is not None), None)
+    if not pair:
+        return ""
+    same = [r for r in runs if (r["author"], r["model"]) == (pair["author"], pair["model"])]
+    right, answers = sum(r["passed"] for r in same), len(same) * total
+    lead = "**Not at Opus level.** " if right / answers < pair["opus"] / total else ""
+    return (f"{lead}On the {total} harder tasks, {cell(pair['model'].split(' (')[0])} got **{right} of {answers}** answers right "
+            f"over {len(same)} run{'s' * (len(same) != 1)}. Opus 5.5 got **{pair['opus']} of {total}** in one run. "
+            "Claude wrote these tasks, which may favor Opus.\n\nCore-v2 is easier. ")
+
+
+def card(found):
+    data = catalog.totals(found)
+    c, h, o = data["core"], data["hard"], data["open"]
     return f"""---
 license: apache-2.0
 language:
@@ -66,7 +79,13 @@ An open project to make Qwen4-35B-A3B better at coding on consumer GPUs, and to 
 
 ## Gap to Opus 5.5
 
-{gap(c["runs"], c["tasks"])}
+{harder(h["runs"], h["tasks"])}{gap(c["runs"], c["tasks"])}
+
+All of these are small, self-contained tasks. Large codebases and long agent work have not been tested.
+
+## Hard-v1: {h["tasks"]} harder tasks
+
+{table(h["runs"], h["tasks"], True)}
 
 ## Core-v2: {c["tasks"]} tasks written for this lab
 
@@ -76,7 +95,7 @@ An open project to make Qwen4-35B-A3B better at coding on consumer GPUs, and to 
 
 {table(o["runs"], o["tasks"], False)}
 
-HumanEval+ comes from [EvalPlus](https://huggingface.co/datasets/evalplus/humanevalplus). Its problems have been public since 2021, so models may have trained on them. Scores from the two suites can't be compared.
+HumanEval+ comes from [EvalPlus](https://huggingface.co/datasets/evalplus/humanevalplus). Its problems have been public since 2021, so models may have trained on them. Scores from different suites can't be compared.
 
 ## How to read these scores
 
@@ -99,7 +118,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    args.out.write_text(card(*catalog.reports(catalog.ROOT / "reports")))
+    args.out.write_text(card(catalog.reports(catalog.ROOT / "reports")))
     print("Wrote", args.out)
 
 

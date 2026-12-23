@@ -8,7 +8,7 @@
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <script src="assets/theme.js"></script>
 <link rel="stylesheet" href="assets/lab.css?v=7">
-<script src="assets/work.js" defer></script><script src="assets/live.js" defer></script><script src="assets/site.js?v=5" defer></script><script src="assets/knot.js" defer></script>
+<script src="assets/work.js" defer></script><script src="assets/live.js" defer></script><script src="assets/site.js?v=6" defer></script><script src="assets/knot.js" defer></script>
 </head>
 <body>
 <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -64,7 +64,7 @@
 </section>
 <section id="runs" class="wrap">
 <div class="row"><h2>Contributor runs</h2><a class="link" href="https://github.com/aryan0078/qwen4-coding-lab/blob/main/docs/REPORTING.md">Report a run <svg><use href="#out"/></svg></a></div>
-<p class="footnote">Public development · Core-v2 · One attempt per task · 4,096 tokens · Each result links to its author and evidence. <a href="results.html">See totals across all test suites.</a></p>
+<p class="footnote">Public development · Core-v2 · One attempt per task · 16,384-token limit, 4,096 for early runs · Each result links to its author and evidence. <a href="results.html">See totals across all test suites.</a></p>
 <div class="tools">
 <label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="runQuery" type="search" placeholder="Author, model or hardware" aria-label="Search contributor runs"></label>
 <label class="sort">Sort <select id="runSort"><option value="recent">Newest</option><option value="score">Most solved</option><option value="author">Author A–Z</option><option value="gap">Closest to Opus · paired only</option></select></label>
@@ -83,10 +83,10 @@
 </div></section>
 <section class="wrap" id="scores">
 <div class="eyebrow">Lab results</div>
-<div class="row"><h2>Who’s closest to Opus?</h2><a class="link" href="https://github.com/aryan0078/qwen4-coding-lab/blob/main/docs/BENCHMARK.md">Run the comparison <svg><use href="#out"/></svg></a></div>
+<div class="row"><h2>How far behind Opus?</h2><a class="link" href="https://github.com/aryan0078/qwen4-coding-lab/blob/main/docs/BENCHMARK.md">Run the comparison <svg><use href="#out"/></svg></a></div>
 <p id="closest" aria-live="polite">Loading results…</p>
-<div class="tablewrap" id="distance" hidden><table class="results distance"><thead><tr><th>Model · author</th><th>Core-v2</th><th>HumanEval+</th><th>Gap to Opus 5.5</th></tr></thead><tbody id="models"></tbody></table></div>
-<p class="footnote">Best published run for each model and author. Each score links to its evidence. The gap needs both models on the same 18 core-v2 tasks. <span class="checked"></span></p>
+<div class="tablewrap" id="distance" hidden><table class="results distance"><thead><tr><th>Model · author</th><th>Harder tasks</th><th>Core-v2</th><th>Core-v2 gap</th><th>HumanEval+</th></tr></thead><tbody id="models"></tbody></table></div>
+<p class="footnote">Harder tasks count every published run. Core-v2 and HumanEval+ show the best one. Each score links to its evidence. The gap needs both models on the same 18 core-v2 tasks. All of these are small, self-contained tasks. Large codebases and long agent work have not been tested, and Claude wrote the harder tasks, which may favor Opus. <span class="checked"></span></p>
 <div class="stockhead row"><h3>Stock Qwen4 on other tests</h3>
 <label class="sort">Rank by <select id="metric"><option value="both">Mean gap</option><option value="fc">FrontierCode-AA</option><option value="tb">Terminal-Bench</option></select></label></div>
 <p id="stockText" aria-live="polite"></p>

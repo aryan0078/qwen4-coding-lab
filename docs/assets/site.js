@@ -179,7 +179,7 @@ function showBest(r,total){
   $('#bestModel').textContent=cleanModel(r);
   const left=total-r.passed;
   $('#bestText').textContent='Solved '+r.passed+' of '+total+' tasks. '+(left?left+(left===1?' task':' tasks')+' left, '+pct(left,total)+' points from a full score.':'A full score on this suite.');
-  const facts=[r.hardware,r.workers&&r.workers+(r.workers===1?' slot':' slots'),r.wall&&r.wall.toFixed(1)+' s inference'].filter(Boolean);
+  const facts=[r.hardware,r.workers&&r.workers+(r.workers===1?' slot':' slots'),r.limit.toLocaleString('en-US')+'-token limit',r.wall&&r.wall.toFixed(1)+' s inference'].filter(Boolean);
   $('#bestBy').replaceChildren('Run by ',anchor(r.author,'https://github.com/'+encodeURIComponent(r.author.slice(1))),' · '+facts.join(' · '));
   $('#bestPct').textContent=pct(r.passed,total)+'%';
   $('#bestCount').textContent=r.passed+' / '+total+' passed';
@@ -198,15 +198,15 @@ function showBest(r,total){
   $('#bestScore').hidden=$('#breakdown').hidden=false;
 }
 
-function showDistance(core,open){
+function showDistance(core,hard,open){
   const groups=new Map();
-  for(const [suite,list] of [['core',core.runs],['open',open.runs]])for(const r of list){
+  for(const [suite,list] of [['core',core.runs],['hard',hard.runs],['open',open.runs]])for(const r of list){
     const key=r.author.toLowerCase()+'\n'+cleanModel(r);
-    if(!groups.has(key))groups.set(key,{author:r.author,model:cleanModel(r),core:[],open:[]});
+    if(!groups.has(key))groups.set(key,{author:r.author,model:cleanModel(r),core:[],hard:[],open:[]});
     groups.get(key)[suite].push(r);
   }
   const gap=r=>Math.abs(r.passed-r.opus);
-  const rows=[...groups.values()].map(g=>({author:g.author,model:g.model,core:most(g.core),open:most(g.open),
+  const rows=[...groups.values()].map(g=>({author:g.author,model:g.model,core:most(g.core),open:most(g.open),hard:g.hard,
     pair:g.core.filter(r=>r.opus!=null).sort((a,b)=>gap(a)-gap(b))[0]}));
   const rate=r=>r?r.passed:-1;
   rows.sort((a,b)=>(a.pair?gap(a.pair):Infinity)-(b.pair?gap(b.pair):Infinity)||rate(b.core)-rate(a.core)||rate(b.open)-rate(a.open));
@@ -218,6 +218,18 @@ function showDistance(core,open){
     td.append(anchor(r.passed+'/'+total,reportUrl(r)),element('small',pct(r.passed,total)+'% · '+(total-r.passed)+' left'));
     return td;
   };
+  // Every hard-v1 run counts, because scores vary between runs and the best one would flatter the model.
+  const harder=list=>{
+    const right=list.reduce((n,r)=>n+r.passed,0),paired=list.find(r=>r.opus!=null);
+    return {right,answers:list.length*hard.tasks,paired,runs:list.length+(list.length===1?' run':' runs')};
+  };
+  const hardCell=list=>{
+    const td=element('td','');
+    if(!list.length){td.textContent='Not run';return td;}
+    const h=harder(list);
+    td.append(anchor(h.right+' of '+h.answers,reportUrl(h.paired||list[0])),element('small',h.runs+(h.paired?' · Opus '+h.paired.opus+'/'+hard.tasks:'')));
+    return td;
+  };
   $('#models').replaceChildren(...rows.map((g,i)=>{
     const tr=element('tr','',i?'':'best'), who=element('td','',''), last=element('td','');
     who.append(element('b',g.model),element('small',g.author));
@@ -226,7 +238,7 @@ function showDistance(core,open){
       last.append(d?pct(Math.abs(d),core.tasks)+' pp '+(d>0?'behind':'ahead'):'Same score',
         element('small',g.pair.passed+' vs '+g.pair.opus+' of '+core.tasks+(g.pair.opus_via?' · Opus via '+g.pair.opus_via:'')));
     }else last.textContent='Not measured';
-    tr.append(who,cell(g.core,core.tasks),cell(g.open,open.tasks),last);
+    tr.append(who,hardCell(g.hard),cell(g.core,core.tasks),last,cell(g.open,open.tasks));
     return tr;
   }));
   const top=rows[0], name=element('strong',top.model);
@@ -236,6 +248,12 @@ function showDistance(core,open){
   }else if(top.core){
     $('#closest').replaceChildren(name,' by '+top.author+' leads with '+top.core.passed+' of '+core.tasks+' core-v2 tasks. Its gap to Opus 5.5 is unknown because nobody has run Opus on these tasks yet.');
   }else $('#closest').textContent='No core-v2 runs yet, so the gap to Opus 5.5 is unknown.';
+  const tested=rows.find(g=>g.hard.some(r=>r.opus!=null));
+  if(tested){
+    const h=harder(tested.hard);
+    const behind=h.right/h.answers<h.paired.opus/hard.tasks;
+    $('#closest').prepend(element('strong',behind?'Not at Opus level.':'Harder tasks.'),' On the '+hard.tasks+' harder tasks, '+tested.model+' got '+h.right+' of '+h.answers+' answers right over '+h.runs+'. Opus 5.5 got '+h.paired.opus+' of '+hard.tasks+' in one run. ');
+  }
 }
 
 live(data=>{
@@ -243,7 +261,7 @@ live(data=>{
   runPage=Math.min(runPage,Math.max(0,Math.ceil(runs.length/runSize)-1));
   displayRuns();
   showBest(most(runs),data.core.tasks);
-  showDistance(data.core,data.open);
+  showDistance(data.core,data.hard,data.open);
 },()=>{
   $('#entries').textContent='Run index unavailable. Open the reports directory on GitHub.';
   $('#bestModel').textContent='Results could not be loaded';
