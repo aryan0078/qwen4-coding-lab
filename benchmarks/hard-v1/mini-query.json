@@ -1,0 +1,1980 @@
+{
+ "id": "mini-query",
+ "track": "repo",
+ "family": "sql-null-semantics",
+ "author": "@aryan0078",
+ "license": "Apache-2.0",
+ "origin": "Original brief, reference and cases written for this suite with help from Claude Opus 5.6. Expected values were cross-checked with an independent implementation.",
+ "prompt": "Run one SQL query over small in-memory tables.\n\ndata = {\"tables\": {name: {\"columns\": [names], \"rows\": [[values]]}}, \"query\": text}. Values are integers, strings or null. Return the result rows as a list of lists.\n\nGrammar, with uppercase keywords:\nSELECT [DISTINCT] expr, ... FROM table alias\n[[LEFT] JOIN table alias ON expr]... [WHERE expr] [GROUP BY expr, ...] [HAVING expr]\n[ORDER BY expr [ASC|DESC], ...] [LIMIT n]\n\nColumns are always written alias.column. Literals are integers, NULL and strings in single quotes, where '' is one quote. Operators from loosest to tightest: OR; AND; NOT; then the comparisons = <> < <= > >=, IS NULL, IS NOT NULL, [NOT] IN (list), which are never chained; then + and -; then *; then unary minus. Parentheses group. A comparison operand may itself be any parenthesized expression.\n\nValues and logic:\n- Arithmetic on NULL gives NULL. Comparing with NULL gives NULL. Comparisons only ever involve two numbers or two strings, and strings compare by code point.\n- True is 1 and false is 0, also in results. AND, OR and NOT use three-valued logic: NULL AND 0 is 0, NULL OR 1 is 1, and other mixes with NULL are NULL. A number counts as true when it is not 0.\n- x IN (list) is 1 if x equals an item. Otherwise it is NULL if x or any item is NULL, else 0. NOT IN is its negation.\n- WHERE, ON and HAVING keep a row only when the condition is true, not NULL.\n\nJoins run from left to right. LEFT JOIN keeps an unmatched left row once, with NULL in every column of the new table.\n\nAggregates are COUNT(*), COUNT, SUM, MIN and MAX, optionally with DISTINCT inside the parentheses, and may be part of larger expressions. They skip NULL. With nothing left, COUNT gives 0 and the others NULL. GROUP BY puts NULLs in one group. Aggregates without GROUP BY always give exactly one row, even for no input. With GROUP BY and no input there are no rows.\n\nDISTINCT treats NULLs as equal and applies before ORDER BY and LIMIT. In ordering NULL is lower than everything, so it comes first for ASC and last for DESC. ORDER BY never leaves the order of different rows open. At most 40 rows per table.\n\nExample input: {\"tables\": {\"t\": {\"columns\": [\"a\", \"b\", \"c\"], \"rows\": []}, \"u\": {\"columns\": [\"a\", \"d\"], \"rows\": [[1, \"x\"], [null, null]]}}, \"query\": \"SELECT SUM(p.b) FROM t p ORDER BY SUM(p.b) LIMIT 1\"}\nExample output: [[null]]",
+ "reference": "import re\n\ndef solve(data):\n    tokens = re.findall(r\"'(?:[^']|'')*'|\\d+|[A-Za-z_]\\w*|<>|<=|>=|[-+*=<>(),.]\", data[\"query\"])\n    pos = 0\n\n    def peek(k=0):\n        return tokens[pos + k] if pos + k < len(tokens) else None\n\n    def take(*words):\n        nonlocal pos\n        if tuple(tokens[pos:pos + len(words)]) == words:\n            pos += len(words)\n            return True\n        return False\n\n    def need():\n        nonlocal pos\n        pos += 1\n        return tokens[pos - 1]\n\n    def binary(lower, ops):\n        left = lower()\n        while peek() in ops:\n            left = (need(), left, lower())\n        return left\n\n    def either():\n        return binary(both, (\"OR\",))\n\n    def both():\n        return binary(negated, (\"AND\",))\n\n    def negated():\n        return (\"NOT\", negated()) if take(\"NOT\") else compared()\n\n    def compared():\n        left = added()\n        if take(\"IS\", \"NOT\", \"NULL\"):\n            return (\"NOTNULL\", left)\n        if take(\"IS\", \"NULL\"):\n            return (\"ISNULL\", left)\n        flip = take(\"NOT\", \"IN\")\n        if flip or take(\"IN\"):\n            need()\n            items = listed(either)\n            need()\n            node = (\"IN\", left, items)\n            return (\"NOT\", node) if flip else node\n        if peek() in (\"=\", \"<>\", \"<\", \"<=\", \">\", \">=\"):\n            return (need(), left, added())\n        return left\n\n    def added():\n        return binary(multiplied, (\"+\", \"-\"))\n\n    def multiplied():\n        return binary(unary, (\"*\",))\n\n    def unary():\n        if take(\"-\"):\n            return (\"NEG\", unary())\n        if take(\"(\"):\n            node = either()\n            need()\n            return node\n        t = need()\n        if t[0] == \"'\":\n            return (\"CONST\", t[1:-1].replace(\"''\", \"'\"))\n        if t.isdigit():\n            return (\"CONST\", int(t))\n        if t == \"NULL\":\n            return (\"CONST\", None)\n        if peek() == \"(\":\n            need()\n            if take(\"*\"):\n                node = (\"AGG\", \"COUNT\", False, (\"CONST\", 1))\n            else:\n                distinct = take(\"DISTINCT\")\n                node = (\"AGG\", t, distinct, either())\n            need()\n            return node\n        need()\n        return (\"COL\", t, need())\n\n    def listed(item):\n        out = [item()]\n        while take(\",\"):\n            out.append(item())\n        return out\n\n    def logic(v):\n        return None if v is None else v != 0\n\n    def run(node, row, group=None):\n        op = node[0]\n        if op == \"CONST\":\n            return node[1]\n        if op == \"COL\":\n            return row[node[1]][node[2]]\n        if op == \"AGG\":\n            _, name, distinct, inner = node\n            values = [v for v in (run(inner, r) for r in group) if v is not None]\n            if distinct:\n                values = list(dict.fromkeys(values))\n            if name == \"COUNT\":\n                return len(values)\n            return {\"SUM\": sum, \"MIN\": min, \"MAX\": max}[name](values) if values else None\n        a = run(node[1], row, group)\n        if op == \"ISNULL\":\n            return int(a is None)\n        if op == \"NOTNULL\":\n            return int(a is not None)\n        if op == \"NEG\":\n            return None if a is None else -a\n        if op == \"NOT\":\n            return None if a is None else int(a == 0)\n        if op == \"IN\":\n            values = [run(n, row, group) for n in node[2]]\n            if a is None:\n                return None\n            if any(v is not None and v == a for v in values):\n                return 1\n            return None if None in values else 0\n        b = run(node[2], row, group)\n        if op in (\"AND\", \"OR\"):\n            a, b, strong = logic(a), logic(b), op == \"OR\"\n            if a is strong or b is strong:\n                return int(strong)\n            return None if a is None or b is None else int(not strong)\n        if a is None or b is None:\n            return None\n        if op == \"+\":\n            return a + b\n        if op == \"-\":\n            return a - b\n        if op == \"*\":\n            return a * b\n        return int({\"=\": a == b, \"<>\": a != b, \"<\": a < b, \"<=\": a <= b, \">\": a > b, \">=\": a >= b}[op])\n\n    def aggregated(node):\n        if isinstance(node, tuple):\n            return node[:1] == (\"AGG\",) or any(aggregated(n) for n in node[1:])\n        return isinstance(node, list) and any(aggregated(n) for n in node)\n\n    def source():\n        table = need()\n        alias = need()\n        t = data[\"tables\"][table]\n        return alias, [dict(zip(t[\"columns\"], r)) for r in t[\"rows\"]], dict.fromkeys(t[\"columns\"])\n\n    need()\n    distinct = take(\"DISTINCT\")\n    items = listed(either)\n    need()\n    alias, records, _ = source()\n    rows = [{alias: r} for r in records]\n    while peek() in (\"JOIN\", \"LEFT\"):\n        left = take(\"LEFT\")\n        need()\n        alias, records, blank = source()\n        need()\n        on = either()\n        joined = []\n        for row in rows:\n            found = [m for m in ({**row, alias: r} for r in records) if logic(run(on, m))]\n            joined += found or ([{**row, alias: blank}] if left else [])\n        rows = joined\n    if take(\"WHERE\"):\n        where = either()\n        rows = [r for r in rows if logic(run(where, r))]\n    keys = listed(either) if take(\"GROUP\", \"BY\") else None\n    having = either() if take(\"HAVING\") else None\n    order = []\n    if take(\"ORDER\", \"BY\"):\n        def ordering():\n            node = either()\n            down = take(\"DESC\")\n            if not down:\n                take(\"ASC\")\n            return node, down\n        order = listed(ordering)\n    limit = int(need()) if take(\"LIMIT\") else None\n\n    if keys is not None:\n        groups = {}\n        for r in rows:\n            groups.setdefault(tuple(run(k, r) for k in keys), []).append(r)\n        work = [(g[0], g) for g in groups.values()]\n    elif aggregated([items, having, [n for n, _ in order]]):\n        work = [(rows[0] if rows else None, rows)]\n    else:\n        work = [(r, None) for r in rows]\n    if having is not None:\n        work = [w for w in work if logic(run(having, *w))]\n    result = [([run(i, *w) for i in items], [run(n, *w) for n, _ in order]) for w in work]\n    if distinct:\n        seen = {}\n        for row, key in result:\n            seen.setdefault(tuple(row), (row, key))\n        result = list(seen.values())\n    for i in range(len(order) - 1, -1, -1):\n        result.sort(key=lambda x: (x[1][i] is not None, 0 if x[1][i] is None else x[1][i]), reverse=order[i][1])\n    return [row for row, _ in result][:limit]\n",
+ "cases": [
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        -1,
+        null,
+        "y"
+       ],
+       [
+        -1,
+        5,
+        null
+       ],
+       [
+        -1,
+        0,
+        "x"
+       ],
+       [
+        2,
+        0,
+        "o'k"
+       ],
+       [
+        1,
+        7,
+        null
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        2,
+        "x"
+       ],
+       [
+        null,
+        "x"
+       ],
+       [
+        null,
+        null
+       ]
+      ]
+     }
+    },
+    "query": "SELECT s.c, p.c, MAX((s.a + 1)), MAX(s.b * 2 - 1), SUM(DISTINCT p.a) FROM t p LEFT JOIN u q ON p.a = q.a AND NOT q.a = 2 LEFT JOIN t s ON p.a = s.a OR s.a IS NULL GROUP BY s.c, p.c HAVING NOT (MAX(p.b) > 5) ORDER BY s.c DESC, p.c, MAX((s.a + 1)), MAX(s.b * 2 - 1), SUM(DISTINCT p.a)"
+   },
+   "expected": [
+    [
+     "y",
+     null,
+     0,
+     null,
+     -1
+    ],
+    [
+     "y",
+     "x",
+     0,
+     null,
+     -1
+    ],
+    [
+     "x",
+     null,
+     0,
+     -1,
+     -1
+    ],
+    [
+     "x",
+     "x",
+     0,
+     -1,
+     -1
+    ],
+    [
+     "o'k",
+     "o'k",
+     3,
+     -1,
+     2
+    ],
+    [
+     null,
+     "x",
+     0,
+     9,
+     -1
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        1,
+        5,
+        null
+       ],
+       [
+        3,
+        0,
+        "x"
+       ],
+       [
+        1,
+        0,
+        "y"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        2,
+        null
+       ]
+      ]
+     }
+    },
+    "query": "SELECT q.a, (2 NOT IN (1, NULL)), (q.a IS NOT NULL OR p.a IS NOT NULL) FROM t p LEFT JOIN u q ON p.a = q.a AND NOT q.a = 2 WHERE (q.a + 1) IN (1, 3) OR 3 IN (1, 3) AND (q.a + 1) IS NULL ORDER BY q.a DESC, (2 NOT IN (1, NULL)) DESC, (q.a IS NOT NULL OR p.a IS NOT NULL) ASC"
+   },
+   "expected": [
+    [
+     null,
+     null,
+     1
+    ],
+    [
+     null,
+     null,
+     1
+    ],
+    [
+     null,
+     null,
+     1
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        1,
+        0,
+        "y"
+       ],
+       [
+        3,
+        5,
+        null
+       ],
+       [
+        3,
+        7,
+        "y"
+       ],
+       [
+        2,
+        0,
+        null
+       ],
+       [
+        2,
+        5,
+        "x"
+       ],
+       [
+        null,
+        0,
+        "y"
+       ],
+       [
+        3,
+        5,
+        "x"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        2,
+        null
+       ]
+      ]
+     }
+    },
+    "query": "SELECT (p.a + 1), q.c, COUNT(DISTINCT s.a), COUNT(*) FROM t p LEFT JOIN t q ON p.a = q.a LEFT JOIN t s ON q.a = s.a AND s.a > 1 WHERE 0 IN (1, 3) OR p.b * 2 - 1 IS NOT NULL AND -q.b < 3 GROUP BY (p.a + 1), q.c ORDER BY (p.a + 1), q.c ASC, COUNT(DISTINCT s.a) ASC, COUNT(*) ASC"
+   },
+   "expected": [
+    [
+     2,
+     "y",
+     0,
+     1
+    ],
+    [
+     3,
+     null,
+     1,
+     4
+    ],
+    [
+     3,
+     "x",
+     1,
+     4
+    ],
+    [
+     4,
+     null,
+     1,
+     9
+    ],
+    [
+     4,
+     "x",
+     1,
+     9
+    ],
+    [
+     4,
+     "y",
+     1,
+     9
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        3,
+        5,
+        "y"
+       ],
+       [
+        2,
+        0,
+        "x"
+       ],
+       [
+        2,
+        5,
+        "o'k"
+       ],
+       [
+        3,
+        null,
+        "x"
+       ],
+       [
+        null,
+        null,
+        "o'k"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        3,
+        "x"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT COUNT(DISTINCT (p.b + 1)), MAX(-p.a), COUNT(DISTINCT p.b) FROM t p WHERE -p.b NOT IN (1, NULL) AND 3 IS NOT NULL OR p.b IS NULL AND -p.a IS NULL ORDER BY COUNT(DISTINCT (p.b + 1)), MAX(-p.a), COUNT(DISTINCT p.b) DESC"
+   },
+   "expected": [
+    [
+     0,
+     null,
+     0
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        3,
+        null,
+        "o'k"
+       ],
+       [
+        2,
+        5,
+        "o'k"
+       ],
+       [
+        -1,
+        7,
+        "y"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        3,
+        "z"
+       ],
+       [
+        1,
+        null
+       ]
+      ]
+     }
+    },
+    "query": "SELECT q.c, p.a, COUNT(DISTINCT (q.a + 1)), MIN(s.c), SUM(s.a * 2 - 1) FROM t p LEFT JOIN t q ON p.a = q.a AND NOT q.a = 2 LEFT JOIN t s ON p.a = s.a AND s.a > 1 WHERE q.a * 2 - 1 IS NOT NULL AND 0 IS NOT NULL AND (s.a + 1) < q.b OR q.a * 2 - 1 IS NULL GROUP BY q.c, p.a HAVING MIN(p.a) < 2 OR COUNT(*) = 1 ORDER BY q.c, p.a ASC, COUNT(DISTINCT (q.a + 1)) DESC, MIN(s.c) DESC, SUM(s.a * 2 - 1)"
+   },
+   "expected": [
+    [
+     null,
+     2,
+     0,
+     "o'k",
+     3
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        -1,
+        null,
+        null
+       ],
+       [
+        -1,
+        7,
+        "o'k"
+       ],
+       [
+        1,
+        0,
+        "y"
+       ],
+       [
+        1,
+        7,
+        "y"
+       ],
+       [
+        -1,
+        0,
+        "x"
+       ],
+       [
+        1,
+        null,
+        "x"
+       ],
+       [
+        1,
+        7,
+        null
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        3,
+        "x"
+       ],
+       [
+        null,
+        "y"
+       ],
+       [
+        2,
+        "z"
+       ],
+       [
+        2,
+        null
+       ],
+       [
+        2,
+        "x"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT p.b, p.c, COUNT(DISTINCT p.a), MAX(p.a * 2 - 1), COUNT(DISTINCT p.b) FROM t p GROUP BY p.b, p.c ORDER BY p.b ASC, p.c DESC, COUNT(DISTINCT p.a) DESC, MAX(p.a * 2 - 1), COUNT(DISTINCT p.b) ASC"
+   },
+   "expected": [
+    [
+     null,
+     "x",
+     1,
+     1,
+     0
+    ],
+    [
+     null,
+     null,
+     1,
+     -3,
+     0
+    ],
+    [
+     0,
+     "y",
+     1,
+     1,
+     1
+    ],
+    [
+     0,
+     "x",
+     1,
+     -3,
+     1
+    ],
+    [
+     7,
+     "y",
+     1,
+     1,
+     1
+    ],
+    [
+     7,
+     "o'k",
+     1,
+     -3,
+     1
+    ],
+    [
+     7,
+     null,
+     1,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        1,
+        null,
+        "x"
+       ],
+       [
+        1,
+        7,
+        "y"
+       ],
+       [
+        null,
+        0,
+        "o'k"
+       ],
+       [
+        3,
+        5,
+        "x"
+       ],
+       [
+        -1,
+        null,
+        null
+       ],
+       [
+        2,
+        0,
+        "o'k"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        3,
+        "x"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT MIN(s.c), COUNT(DISTINCT q.a) FROM t p LEFT JOIN u q ON p.a = q.a JOIN t s ON q.a = s.a WHERE p.a * 2 - 1 NOT IN (1, NULL) ORDER BY MIN(s.c) DESC, COUNT(DISTINCT q.a) DESC LIMIT 1"
+   },
+   "expected": [
+    [
+     null,
+     0
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        null,
+        0,
+        "x"
+       ],
+       [
+        null,
+        0,
+        "y"
+       ],
+       [
+        -1,
+        null,
+        null
+       ],
+       [
+        2,
+        5,
+        "x"
+       ],
+       [
+        1,
+        null,
+        "y"
+       ],
+       [
+        -1,
+        7,
+        "y"
+       ],
+       [
+        1,
+        0,
+        "x"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        null,
+        "z"
+       ],
+       [
+        2,
+        "y"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT MIN(p.c), MIN(p.c) FROM t p JOIN t q ON p.a = q.a WHERE NOT (q.a * 2 - 1 IN (1, NULL)) OR -q.a IS NULL AND q.b < q.a * 2 - 1 ORDER BY MIN(p.c) DESC, MIN(p.c) LIMIT 2"
+   },
+   "expected": [
+    [
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        2,
+        5,
+        "y"
+       ],
+       [
+        2,
+        0,
+        "o'k"
+       ],
+       [
+        null,
+        5,
+        "y"
+       ],
+       [
+        -1,
+        0,
+        "o'k"
+       ],
+       [
+        3,
+        7,
+        "y"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        1,
+        "x"
+       ],
+       [
+        2,
+        "y"
+       ],
+       [
+        null,
+        "x"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT SUM(DISTINCT q.b * 2 - 1), SUM(q.a), COUNT(*) * 2 + 1 FROM t p LEFT JOIN t q ON p.a = q.a AND NOT q.a = 2 WHERE p.b NOT IN (1, NULL) OR -p.b IS NULL AND -p.a >= 2 ORDER BY SUM(DISTINCT q.b * 2 - 1) ASC, SUM(q.a) DESC, COUNT(*) * 2 + 1 DESC"
+   },
+   "expected": [
+    [
+     null,
+     null,
+     1
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        1,
+        null,
+        "y"
+       ],
+       [
+        -1,
+        null,
+        "y"
+       ],
+       [
+        -1,
+        null,
+        "o'k"
+       ],
+       [
+        1,
+        0,
+        "x"
+       ],
+       [
+        2,
+        5,
+        "x"
+       ],
+       [
+        -1,
+        0,
+        "y"
+       ],
+       [
+        null,
+        5,
+        "y"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        2,
+        "x"
+       ],
+       [
+        2,
+        "y"
+       ],
+       [
+        null,
+        "y"
+       ],
+       [
+        3,
+        "z"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT p.b, s.c, COUNT(DISTINCT 0), MAX(p.a), COUNT(*) * 2 + 1 FROM t p LEFT JOIN u q ON p.a = q.a OR q.a IS NULL LEFT JOIN t s ON q.a = s.a GROUP BY p.b, s.c HAVING MIN(p.a) < 2 OR COUNT(*) = 1 ORDER BY p.b, s.c, COUNT(DISTINCT 0) DESC, MAX(p.a) ASC, COUNT(*) * 2 + 1 ASC"
+   },
+   "expected": [
+    [
+     null,
+     null,
+     1,
+     1,
+     7
+    ],
+    [
+     0,
+     null,
+     1,
+     1,
+     5
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        1,
+        0,
+        "x"
+       ],
+       [
+        null,
+        5,
+        "y"
+       ],
+       [
+        3,
+        0,
+        "x"
+       ],
+       [
+        2,
+        5,
+        null
+       ],
+       [
+        2,
+        7,
+        "x"
+       ],
+       [
+        2,
+        null,
+        "o'k"
+       ],
+       [
+        -1,
+        7,
+        "o'k"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        null,
+        "x"
+       ],
+       [
+        null,
+        "y"
+       ],
+       [
+        2,
+        null
+       ]
+      ]
+     }
+    },
+    "query": "SELECT p.c, (p.b * 2 - 1 IS NOT NULL), ((q.a + 1) >= p.b OR (s.a + 1) IS NULL) FROM t p JOIN u q ON p.a = q.a JOIN u s ON p.a = s.a OR s.a IS NULL WHERE s.a IS NULL OR -q.a IS NULL OR (s.a + 1) IS NOT NULL OR 1 IS NULL ORDER BY p.c DESC, (p.b * 2 - 1 IS NOT NULL) ASC, ((q.a + 1) >= p.b OR (s.a + 1) IS NULL) ASC"
+   },
+   "expected": [
+    [
+     "x",
+     1,
+     0
+    ],
+    [
+     "x",
+     1,
+     1
+    ],
+    [
+     "x",
+     1,
+     1
+    ],
+    [
+     "o'k",
+     0,
+     null
+    ],
+    [
+     "o'k",
+     0,
+     1
+    ],
+    [
+     "o'k",
+     0,
+     1
+    ],
+    [
+     null,
+     1,
+     0
+    ],
+    [
+     null,
+     1,
+     1
+    ],
+    [
+     null,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        -1,
+        0,
+        "x"
+       ],
+       [
+        1,
+        7,
+        "o'k"
+       ],
+       [
+        3,
+        0,
+        "o'k"
+       ],
+       [
+        null,
+        null,
+        null
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        3,
+        null
+       ],
+       [
+        2,
+        "x"
+       ],
+       [
+        2,
+        "z"
+       ],
+       [
+        3,
+        "x"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT -p.b, COUNT(s.c), COUNT(*) * 2 + 1, COUNT(*) * 2 + 1 FROM t p LEFT JOIN u q ON p.a = q.a AND q.a > 1 LEFT JOIN t s ON p.a = s.a OR s.a IS NULL WHERE 2 > s.b * 2 - 1 OR (s.a + 1) IS NULL GROUP BY -p.b HAVING NOT (MAX(p.b) > 5) ORDER BY -p.b DESC, COUNT(s.c) ASC, COUNT(*) * 2 + 1, COUNT(*) * 2 + 1 DESC"
+   },
+   "expected": [
+    [
+     0,
+     3,
+     13,
+     13
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        null,
+        7,
+        "o'k"
+       ],
+       [
+        1,
+        5,
+        "y"
+       ],
+       [
+        3,
+        0,
+        "y"
+       ],
+       [
+        3,
+        null,
+        "x"
+       ],
+       [
+        3,
+        5,
+        "o'k"
+       ],
+       [
+        -1,
+        null,
+        null
+       ],
+       [
+        3,
+        0,
+        "y"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        1,
+        "z"
+       ],
+       [
+        null,
+        "x"
+       ],
+       [
+        3,
+        null
+       ],
+       [
+        1,
+        "z"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT p.b, COUNT(DISTINCT p.b * 2 - 1) FROM t p JOIN u q ON p.a = q.a AND q.a > 1 LEFT JOIN u s ON q.a = s.a AND NOT s.a = 2 WHERE s.a * 2 - 1 IS NOT NULL OR q.a * 2 - 1 IS NOT NULL AND -s.a IS NOT NULL GROUP BY p.b HAVING NOT (MAX(p.b) > 5) ORDER BY p.b DESC, COUNT(DISTINCT p.b * 2 - 1) DESC"
+   },
+   "expected": [
+    [
+     5,
+     1
+    ],
+    [
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        2,
+        null,
+        null
+       ],
+       [
+        1,
+        7,
+        "x"
+       ],
+       [
+        1,
+        7,
+        "y"
+       ],
+       [
+        1,
+        7,
+        null
+       ],
+       [
+        2,
+        0,
+        "o'k"
+       ],
+       [
+        2,
+        0,
+        "x"
+       ],
+       [
+        3,
+        7,
+        "y"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        null,
+        "z"
+       ],
+       [
+        null,
+        "y"
+       ],
+       [
+        3,
+        "y"
+       ],
+       [
+        2,
+        "x"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT DISTINCT ((p.b + 1) NOT IN (1, NULL) AND -p.b NOT IN (1, NULL)), (q.a + 1), q.d FROM t p JOIN u q ON p.a = q.a AND q.a > 1 WHERE q.a * 2 - 1 >= 1 ORDER BY ((p.b + 1) NOT IN (1, NULL) AND -p.b NOT IN (1, NULL)) DESC, (q.a + 1) DESC, q.d"
+   },
+   "expected": [
+    [
+     0,
+     3,
+     "x"
+    ],
+    [
+     null,
+     4,
+     "y"
+    ],
+    [
+     null,
+     3,
+     "x"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        2,
+        7,
+        null
+       ],
+       [
+        1,
+        7,
+        "y"
+       ],
+       [
+        2,
+        5,
+        "o'k"
+       ],
+       [
+        null,
+        7,
+        null
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        1,
+        "z"
+       ],
+       [
+        1,
+        "z"
+       ],
+       [
+        3,
+        "y"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT p.c, -p.a, SUM((q.a + 1)), MIN(q.c), COUNT(p.c) FROM t p JOIN t q ON p.a = q.a LEFT JOIN t s ON q.a = s.a AND NOT s.a = 2 WHERE -p.b IS NOT NULL OR q.b IS NULL AND (q.a + 1) IS NOT NULL GROUP BY p.c, -p.a HAVING SUM(p.a) IS NOT NULL ORDER BY p.c DESC, -p.a ASC, SUM((q.a + 1)), MIN(q.c), COUNT(p.c) LIMIT 3"
+   },
+   "expected": [
+    [
+     "y",
+     -1,
+     2,
+     "y",
+     1
+    ],
+    [
+     "o'k",
+     -2,
+     6,
+     "o'k",
+     2
+    ],
+    [
+     null,
+     -2,
+     6,
+     "o'k",
+     0
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        2,
+        0,
+        "y"
+       ],
+       [
+        -1,
+        7,
+        "o'k"
+       ],
+       [
+        null,
+        5,
+        "o'k"
+       ],
+       [
+        -1,
+        5,
+        "x"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        2,
+        "x"
+       ],
+       [
+        null,
+        "z"
+       ],
+       [
+        3,
+        "y"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT p.c, q.c, SUM(DISTINCT q.a), COUNT(DISTINCT -q.b), SUM((q.b + 1)) FROM t p LEFT JOIN t q ON p.a = q.a GROUP BY p.c, q.c HAVING MIN(p.a) < 2 OR COUNT(*) = 1 ORDER BY p.c DESC, q.c DESC, SUM(DISTINCT q.a) ASC, COUNT(DISTINCT -q.b), SUM((q.b + 1))"
+   },
+   "expected": [
+    [
+     "y",
+     "y",
+     2,
+     1,
+     1
+    ],
+    [
+     "x",
+     "x",
+     -1,
+     1,
+     6
+    ],
+    [
+     "x",
+     "o'k",
+     -1,
+     1,
+     8
+    ],
+    [
+     "o'k",
+     "x",
+     -1,
+     1,
+     6
+    ],
+    [
+     "o'k",
+     "o'k",
+     -1,
+     1,
+     8
+    ],
+    [
+     "o'k",
+     null,
+     null,
+     0,
+     null
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        -1,
+        null,
+        "y"
+       ],
+       [
+        2,
+        0,
+        "x"
+       ],
+       [
+        2,
+        7,
+        "o'k"
+       ],
+       [
+        3,
+        5,
+        "y"
+       ],
+       [
+        2,
+        0,
+        "x"
+       ],
+       [
+        null,
+        0,
+        "x"
+       ],
+       [
+        1,
+        null,
+        "x"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        2,
+        "x"
+       ],
+       [
+        3,
+        "z"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT MIN(s.c), COUNT(*) * 2 + 1, COUNT(DISTINCT p.b) FROM t p LEFT JOIN u q ON p.a = q.a JOIN t s ON q.a = s.a AND NOT s.a = 2 WHERE p.a * 2 - 1 IS NOT NULL AND s.a IS NULL AND s.c >= 'x' AND p.b * 2 - 1 IS NULL ORDER BY MIN(s.c) DESC, COUNT(*) * 2 + 1, COUNT(DISTINCT p.b) DESC"
+   },
+   "expected": [
+    [
+     null,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        1,
+        5,
+        "o'k"
+       ],
+       [
+        3,
+        0,
+        "x"
+       ],
+       [
+        -1,
+        0,
+        null
+       ],
+       [
+        2,
+        0,
+        "x"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        3,
+        null
+       ],
+       [
+        1,
+        null
+       ],
+       [
+        null,
+        null
+       ],
+       [
+        null,
+        "z"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT p.c, s.d, SUM(-s.a), SUM(DISTINCT 1), COUNT(DISTINCT p.a) FROM t p LEFT JOIN u q ON p.a = q.a AND NOT q.a = 2 LEFT JOIN u s ON q.a = s.a AND NOT s.a = 2 WHERE NOT (q.a IS NOT NULL) OR -q.a NOT IN (1, 2) GROUP BY p.c, s.d ORDER BY p.c ASC, s.d, SUM(-s.a) DESC, SUM(DISTINCT 1) ASC, COUNT(DISTINCT p.a) DESC LIMIT 2"
+   },
+   "expected": [
+    [
+     null,
+     null,
+     null,
+     1,
+     1
+    ],
+    [
+     "o'k",
+     null,
+     -1,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        -1,
+        0,
+        null
+       ],
+       [
+        -1,
+        null,
+        "y"
+       ],
+       [
+        3,
+        0,
+        "y"
+       ],
+       [
+        1,
+        null,
+        "o'k"
+       ],
+       [
+        null,
+        null,
+        "x"
+       ],
+       [
+        1,
+        5,
+        "o'k"
+       ],
+       [
+        -1,
+        5,
+        "o'k"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        1,
+        "y"
+       ],
+       [
+        null,
+        null
+       ],
+       [
+        1,
+        "z"
+       ],
+       [
+        1,
+        "x"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT q.c, MIN(q.c), COUNT(DISTINCT -p.b) FROM t p LEFT JOIN t q ON p.a = q.a AND q.a > 1 LEFT JOIN t s ON p.a = s.a WHERE NOT (q.a IS NULL) OR s.a * 2 - 1 NOT IN (1, 2) GROUP BY q.c HAVING NOT (MAX(p.b) > 5) ORDER BY q.c, MIN(q.c) DESC, COUNT(DISTINCT -p.b) LIMIT 1"
+   },
+   "expected": [
+    [
+     null,
+     null,
+     2
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        2,
+        0,
+        null
+       ],
+       [
+        2,
+        7,
+        null
+       ],
+       [
+        -1,
+        7,
+        null
+       ],
+       [
+        1,
+        0,
+        null
+       ],
+       [
+        null,
+        7,
+        "y"
+       ],
+       [
+        1,
+        null,
+        "o'k"
+       ],
+       [
+        1,
+        5,
+        "x"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        2,
+        "z"
+       ],
+       [
+        2,
+        "z"
+       ],
+       [
+        1,
+        "x"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT (q.a IS NULL), s.b FROM t p JOIN t q ON p.a = q.a JOIN t s ON q.a = s.a WHERE (s.a + 1) = (s.a + 1) ORDER BY (q.a IS NULL), s.b DESC"
+   },
+   "expected": [
+    [
+     0,
+     7
+    ],
+    [
+     0,
+     7
+    ],
+    [
+     0,
+     7
+    ],
+    [
+     0,
+     7
+    ],
+    [
+     0,
+     7
+    ],
+    [
+     0,
+     5
+    ],
+    [
+     0,
+     5
+    ],
+    [
+     0,
+     5
+    ],
+    [
+     0,
+     5
+    ],
+    [
+     0,
+     5
+    ],
+    [
+     0,
+     5
+    ],
+    [
+     0,
+     5
+    ],
+    [
+     0,
+     5
+    ],
+    [
+     0,
+     5
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     null
+    ],
+    [
+     0,
+     null
+    ],
+    [
+     0,
+     null
+    ],
+    [
+     0,
+     null
+    ],
+    [
+     0,
+     null
+    ],
+    [
+     0,
+     null
+    ],
+    [
+     0,
+     null
+    ],
+    [
+     0,
+     null
+    ],
+    [
+     0,
+     null
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        1,
+        0,
+        "x"
+       ],
+       [
+        1,
+        0,
+        "o'k"
+       ],
+       [
+        -1,
+        0,
+        "x"
+       ],
+       [
+        3,
+        null,
+        "x"
+       ],
+       [
+        -1,
+        0,
+        "x"
+       ],
+       [
+        -1,
+        null,
+        "y"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        1,
+        "x"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT MIN(q.c) FROM t p LEFT JOIN t q ON p.a = q.a AND q.a > 1 JOIN t s ON p.a = s.a WHERE s.a NOT IN (1, NULL) ORDER BY MIN(q.c) DESC LIMIT 1"
+   },
+   "expected": [
+    [
+     null
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tables": {
+     "t": {
+      "columns": [
+       "a",
+       "b",
+       "c"
+      ],
+      "rows": [
+       [
+        -1,
+        null,
+        "y"
+       ],
+       [
+        null,
+        5,
+        "x"
+       ],
+       [
+        -1,
+        7,
+        "y"
+       ],
+       [
+        1,
+        0,
+        "y"
+       ],
+       [
+        1,
+        null,
+        "o'k"
+       ],
+       [
+        1,
+        null,
+        "y"
+       ]
+      ]
+     },
+     "u": {
+      "columns": [
+       "a",
+       "d"
+      ],
+      "rows": [
+       [
+        2,
+        null
+       ],
+       [
+        2,
+        "x"
+       ],
+       [
+        null,
+        null
+       ],
+       [
+        1,
+        null
+       ],
+       [
+        null,
+        "y"
+       ]
+      ]
+     }
+    },
+    "query": "SELECT DISTINCT (p.b IS NULL), (p.a * 2 - 1 NOT IN (1, NULL)), p.c FROM t p WHERE NOT ((p.b + 1) IS NULL AND p.a * 2 - 1 IS NULL) ORDER BY (p.b IS NULL) DESC, (p.a * 2 - 1 NOT IN (1, NULL)), p.c"
+   },
+   "expected": [
+    [
+     1,
+     null,
+     "y"
+    ],
+    [
+     1,
+     0,
+     "o'k"
+    ],
+    [
+     1,
+     0,
+     "y"
+    ],
+    [
+     0,
+     null,
+     "x"
+    ],
+    [
+     0,
+     null,
+     "y"
+    ],
+    [
+     0,
+     0,
+     "y"
+    ]
+   ]
+  }
+ ]
+}

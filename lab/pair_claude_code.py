@@ -1,4 +1,4 @@
-"""Compare a local model with Opus 5.5 on core-v2, using your Claude Code login instead of an API key.
+"""Compare a local model with Opus 5.5 on a public suite, using your Claude Code login instead of an API key.
 
 Claude Code adds its own text to every prompt, so this is close to an API comparison but not identical.
 Record "opus_via" in credit.json when you publish a run. Uses your Claude plan's allowance.
@@ -46,10 +46,10 @@ def read(lines):
     raise RuntimeError("No complete reply")
 
 
-def ask(task, claude):
+def ask(task, claude, cap=4096):
     """One fresh session in an empty folder, with no tools, settings or project files."""
     env = {k: os.environ[k] for k in ("HOME", "USER", "PATH") if k in os.environ}
-    env.update(TERM="dumb", CLAUDE_CODE_MAX_OUTPUT_TOKENS="4096")
+    env.update(TERM="dumb", CLAUDE_CODE_MAX_OUTPUT_TOKENS=str(cap))
     start = time.monotonic()
     with tempfile.TemporaryDirectory() as empty:
         process = subprocess.Popen([claude, *FLAGS], cwd=empty, env=env, text=True, stdin=subprocess.PIPE,
@@ -76,21 +76,22 @@ def main():
     parser.add_argument("--model", required=True)
     parser.add_argument("--author", type=bench.public_author, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--suite", type=Path, default=bench.CURRENT)
     parser.add_argument("--claude", default="claude", help="Path to a Claude Code version that supports Opus 5.5")
     args = parser.parse_args()
-    args.workers, args.max_tokens = 4, 4096
+    args.workers, args.max_tokens = 4, bench.standard_cap(args.suite.name)
     if os.getenv("LAB_REASONING_EFFORT"):
         parser.error("Unset LAB_REASONING_EFFORT for a paired run")
     if args.out.exists():
         parser.error("Use a new output directory")
-    tasks = bench.public_tasks(bench.CURRENT)
-    protocol = bench.make_protocol(tasks, bench.CURRENT.name, args.max_tokens)
+    tasks = bench.public_tasks(args.suite)
+    protocol = bench.make_protocol(tasks, args.suite.name, args.max_tokens)
     bench.preflight(tasks)
     utc = datetime.now(timezone.utc).isoformat()
 
     def opus():
         with ThreadPoolExecutor(args.workers) as pool:
-            return list(pool.map(lambda task: ask(task, args.claude), tasks))
+            return list(pool.map(lambda task: ask(task, args.claude, args.max_tokens), tasks))
 
     with ThreadPoolExecutor(2) as pool:
         local, reference = pool.submit(baseline.measure, tasks, args), pool.submit(opus)

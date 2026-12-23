@@ -1,0 +1,220 @@
+{
+ "id": "toggle-bipartite",
+ "track": "algo",
+ "family": "dynamic-bipartiteness",
+ "author": "@aryan0078",
+ "license": "Apache-2.0",
+ "origin": "Original brief, reference and cases written for this suite with help from Claude Opus 5.6. Expected values were cross-checked with an independent implementation.",
+ "prompt": "Track when a changing graph is bipartite.\n\ndata = {\"nodes\": n, \"steps\": T, \"span\": s, \"noise\": q, \"seed\": x}. The graph has nodes 0 to n-1 and no edges at first. The changes come from a generator, so that inputs stay small.\n\ndraw(): set x = (x * 1103515245 + 12345) mod 2147483648, then return x // 256 as an integer.\n\nFor each step t = 0, 1, ..., T-1, in this exact order:\n1. u = draw() mod n\n2. v = (u + 1 + (draw() mod s)) mod n\n3. r = draw() mod 1000. If r >= q and u - v is even, set v = (v + 1) mod n.\n4. If u equals v, nothing changes. Otherwise toggle the undirected edge between u and v: remove it if present, add it if absent.\n5. The step is good if the graph now is bipartite, meaning its nodes can be split into two groups with no edge inside a group.\n\nAlways make all three draws in a step. Return [number of good steps, sum of all good t].\n\nLimits: n from 2 to 5,000, T up to 6,000 per case, s from 1 to n. All cases together must finish in about 3 seconds in plain Python. Checking the whole graph again after every step is too slow. Edges can be removed as well as added, so a plain union-find that only adds edges is not enough.\n\nExample input: {\"nodes\": 3, \"steps\": 18, \"span\": 6, \"noise\": 0, \"seed\": 56634}\nExample output: [17, 140]",
+ "reference": "def solve(data):\n    n, steps, span, noise, x = data[\"nodes\"], data[\"steps\"], data[\"span\"], data[\"noise\"], data[\"seed\"]\n\n    def draw():\n        nonlocal x\n        x = (x * 1103515245 + 12345) % 2147483648\n        return x >> 8\n\n    opened, spans = {}, []\n    for t in range(steps):\n        u = draw() % n\n        v = (u + 1 + draw() % span) % n\n        if draw() % 1000 >= noise and (u - v) % 2 == 0:\n            v = (v + 1) % n\n        if u == v:\n            continue\n        key = (min(u, v), max(u, v))\n        if key in opened:\n            spans.append((opened.pop(key), t, key))\n        else:\n            opened[key] = t\n    spans += [(s, steps, key) for key, s in opened.items()]\n    parent, parity, size = list(range(n)), [0] * n, [1] * n\n    good = total = 0\n    stack = [(0, steps, spans, -1)]\n    history = []\n    while stack:\n        lo, hi, active, undo = stack.pop()\n        if undo >= 0:\n            while len(history) > undo:\n                a, b = history.pop()\n                size[b] -= size[a]\n                parent[a], parity[a] = a, 0\n            continue\n        mark = len(history)\n        later, broken = [], False\n        for s, e, key in active:\n            if s <= lo and hi <= e:\n                a, b = key\n                p = 1\n                while parent[a] != a:\n                    p ^= parity[a]\n                    a = parent[a]\n                while parent[b] != b:\n                    p ^= parity[b]\n                    b = parent[b]\n                if a == b:\n                    if p:\n                        broken = True\n                        break\n                else:\n                    if size[a] > size[b]:\n                        a, b = b, a\n                    parent[a], parity[a] = b, p\n                    size[b] += size[a]\n                    history.append((a, b))\n            else:\n                later.append((s, e, key))\n        stack.append((0, 0, None, mark))\n        if broken:\n            continue\n        if not later or hi - lo == 1:\n            good += hi - lo\n            total += (lo + hi - 1) * (hi - lo) // 2\n            continue\n        mid = (lo + hi) // 2\n        stack.append((mid, hi, [x for x in later if x[1] > mid], -1))\n        stack.append((lo, mid, [x for x in later if x[0] < mid], -1))\n    return [good, total]\n",
+ "cases": [
+  {
+   "input": {
+    "nodes": 10,
+    "steps": 166,
+    "span": 3,
+    "noise": 500,
+    "seed": 742045
+   },
+   "expected": [
+    35,
+    1635
+   ]
+  },
+  {
+   "input": {
+    "nodes": 1500,
+    "steps": 5906,
+    "span": 1500,
+    "noise": 1,
+    "seed": 70950845
+   },
+   "expected": [
+    1080,
+    582660
+   ]
+  },
+  {
+   "input": {
+    "nodes": 20,
+    "steps": 190,
+    "span": 3,
+    "noise": 100,
+    "seed": 700552
+   },
+   "expected": [
+    47,
+    2053
+   ]
+  },
+  {
+   "input": {
+    "nodes": 1500,
+    "steps": 4909,
+    "span": 1500,
+    "noise": 1,
+    "seed": 1266912488
+   },
+   "expected": [
+    2127,
+    2261001
+   ]
+  },
+  {
+   "input": {
+    "nodes": 4,
+    "steps": 181,
+    "span": 2,
+    "noise": 500,
+    "seed": 435502
+   },
+   "expected": [
+    125,
+    11279
+   ]
+  },
+  {
+   "input": {
+    "nodes": 3,
+    "steps": 113,
+    "span": 6,
+    "noise": 100,
+    "seed": 940391
+   },
+   "expected": [
+    104,
+    5854
+   ]
+  },
+  {
+   "input": {
+    "nodes": 3,
+    "steps": 164,
+    "span": 2,
+    "noise": 100,
+    "seed": 38566
+   },
+   "expected": [
+    155,
+    12978
+   ]
+  },
+  {
+   "input": {
+    "nodes": 3,
+    "steps": 131,
+    "span": 4,
+    "noise": 500,
+    "seed": 851517
+   },
+   "expected": [
+    111,
+    7302
+   ]
+  },
+  {
+   "input": {
+    "nodes": 3000,
+    "steps": 5636,
+    "span": 3,
+    "noise": 1,
+    "seed": 300828044
+   },
+   "expected": [
+    5636,
+    15879430
+   ]
+  },
+  {
+   "input": {
+    "nodes": 1500,
+    "steps": 5799,
+    "span": 1500,
+    "noise": 1,
+    "seed": 2006094393
+   },
+   "expected": [
+    1290,
+    831405
+   ]
+  },
+  {
+   "input": {
+    "nodes": 3,
+    "steps": 162,
+    "span": 5,
+    "noise": 100,
+    "seed": 186312
+   },
+   "expected": [
+    150,
+    12215
+   ]
+  },
+  {
+   "input": {
+    "nodes": 3,
+    "steps": 165,
+    "span": 5,
+    "noise": 100,
+    "seed": 147646
+   },
+   "expected": [
+    152,
+    12314
+   ]
+  },
+  {
+   "input": {
+    "nodes": 60,
+    "steps": 5702,
+    "span": 59,
+    "noise": 30,
+    "seed": 282960178
+   },
+   "expected": [
+    50,
+    1225
+   ]
+  },
+  {
+   "input": {
+    "nodes": 1500,
+    "steps": 5445,
+    "span": 1500,
+    "noise": 1,
+    "seed": 2009969651
+   },
+   "expected": [
+    1187,
+    703891
+   ]
+  },
+  {
+   "input": {
+    "nodes": 3,
+    "steps": 138,
+    "span": 7,
+    "noise": 500,
+    "seed": 474526
+   },
+   "expected": [
+    120,
+    8211
+   ]
+  },
+  {
+   "input": {
+    "nodes": 1500,
+    "steps": 5430,
+    "span": 1500,
+    "noise": 1,
+    "seed": 942691378
+   },
+   "expected": [
+    2450,
+    3000025
+   ]
+  }
+ ]
+}

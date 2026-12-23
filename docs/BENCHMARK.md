@@ -6,6 +6,28 @@
 
 **Versions.** Use `--suite benchmarks/core-v1` to reproduce the archived six-task raw Python protocol. The historical [first run](results/2026-12-22-unbound/README.md) stays separate. Default commands use core-v2. The digest changes with version, suite, cases or output cap.
 
+## Harder tasks: hard-v1
+
+`core-v2` can be solved completely, so it cannot show how far ahead a perfect model is. [`hard-v1`](../benchmarks/hard-v1) is a separate suite of 12 longer tasks. Each asks for a small, exact version of a real system, where one missed rule fails a case.
+
+Each answer may use 16,384 output tokens, thinking included. In a first trial with the 4,096 limit of core-v2, 10 of 12 answers from Unbound and 3 of 12 from Opus 5.5 were cut off, so that trial measured the limit more than the skill.
+
+| Track | Tasks |
+|---|---|
+| `repo` | ignore-file rules, macro expansion with hide sets, shell word expansion, SQL with NULL logic, joins and grouping |
+| `web` | CSS cascade with layers, event-loop order, grid auto-placement, flexible lengths as exact fractions |
+| `algo` | counting very long strings with an automaton, bipartite checks while edges come and go, selection under window quotas, roster assignment with squared loads |
+
+```bash
+python3 -m lab.bench verify --suite benchmarks/hard-v1
+python3 -m lab.baseline --suite benchmarks/hard-v1 --base-url http://127.0.0.1:8000/v1 --model qwen4 --workers 4 --author YOUR_HANDLE --out runs/hard-01
+python3 -m lab.pair_claude_code --suite benchmarks/hard-v1 --base-url http://127.0.0.1:8000/v1 --model qwen4 --author YOUR_HANDLE --out runs/hard-pair-01
+```
+
+**How answers were checked.** Random inputs were compared with an independent implementation: Git, clang, bash and dash, SQLite, Chrome, Node.js, or brute force for the `algo` tasks. The larger `algo` cases are beyond brute force, so their answers come from the reference alone. In three of 4,000 random grid layouts Chrome skipped a free slot that the CSS rules allow. A second implementation agreed with the reference on 1,500 more layouts. No published case depends on that difference.
+
+**Limits.** Claude Opus 5.6 wrote the briefs, references and cases, which may favor Claude models. Twelve tasks is a small sample, and the suite is public, so later models may have seen it. Never mix or compare hard-v1 and core-v2 scores. The results board accepts core-v2 and HumanEval+ only for now.
+
 ## Data boundaries
 
 Follow the [data separation protocol](DATA.md) before collecting data. Public commands accept versioned development suites under `benchmarks/` only. Keep repair examples and all related families out of evaluation. Only the independent offline custodian can freeze and check the pools. Keep private manifests, commands with private paths, task-level details and hashes offline. Public reporting instructions apply only to development runs.
