@@ -28,6 +28,8 @@ python3 -m lab.pair_claude_code --suite benchmarks/hard-v1 --base-url http://127
 
 **How answers were checked.** Random inputs were compared with an independent implementation: Git, clang, bash and dash, SQLite, Chrome, Node.js, or brute force for the `algo` tasks. The larger `algo` cases are beyond brute force, so their answers come from the reference alone. In three of 4,000 random grid layouts Chrome skipped a free slot that the CSS rules allow. A second implementation agreed with the reference on 1,500 more layouts. No published case depends on that difference.
 
+**Known flaw.** The brief of `toggle-bipartite` promises that `span` is at most `nodes`, but its example and 5 of its 16 cases exceed that, so a solution that relied on the promise could fail unfairly. The suite stays as it was run, because changing it would break the link to its results. State the score without this task too. A corrected task belongs in a new suite version.
+
 **Limits.** Claude Opus 5.6 wrote the briefs, references and cases, which may favor Claude models. Twelve tasks is a small sample, and the suite is public, so later models may have seen it. Never mix or compare hard-v1 and core-v2 scores. Scores vary between runs, so publish every complete run you make, not only the best. The [totals page](https://aryan0078.github.io/qwen4-coding-lab/results.html) shows the average.
 
 ## Data boundaries
@@ -54,7 +56,7 @@ Start a trusted OpenAI-compatible chat endpoint. Substitute its actual base URL 
 python3 -m lab.bench run --base-url http://127.0.0.1:8000/v1 --model qwen4 --out runs/local-01
 ```
 
-For the **paid** comparison, set `ANTHROPIC_API_KEY` privately in your environment or secret manager. Do not include a key in an issue, CLI argument or committed file. The following sends 18 calls to each endpoint. At the default cap, each arm can generate at most 73,728 output tokens plus input costs. Review [current Anthropic pricing and access](https://platform.claude.com/docs/en/models/opus-5-5/overview) before running.
+For the **paid** comparison, set `ANTHROPIC_API_KEY` privately in your environment or secret manager. Do not include a key in an issue, CLI argument or committed file. The following sends 18 calls to each endpoint. At the default cap, each arm can generate at most 294,912 output tokens (18 × 16,384) plus input costs. Review [current Anthropic pricing and access](https://platform.claude.com/docs/en/models/opus-5-5/overview) before running.
 
 ```bash
 python3 -m lab.bench run --base-url http://127.0.0.1:8000/v1 --model qwen4 --with-opus --out runs/pair-01
