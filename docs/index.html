@@ -35,7 +35,7 @@
 <div class="intro">
 <div class="eyebrow"><i></i> Open research <span>/</span> Apache 2.0</div>
 <h1>Qwen4<br>Coding Lab<span>.</span></h1>
-<p>Help Qwen4 Unbound write better code. We’re testing how it learns from failed edits and measuring the gap to Claude Opus 5.5.</p>
+<p>Help Qwen4 Unbound write better code. We test what helps, publish what doesn’t, and measure the gap to Claude Opus 5.5.</p>
 <div class="buttons"><a class="button primary" href="#work">Find a task <svg><use href="#down"/></svg></a>
 <a class="button" href="https://colab.research.google.com/github/aryan0078/qwen4-coding-lab/blob/main/notebooks/qwen4_lab.ipynb">Open in Colab <svg><use href="#out"/></svg></a>
 <a class="button" href="https://huggingface.co/nokeepai/Qwen4-35B-A3B-Unbound/tree/v1.4">Unbound model <svg><use href="#out"/></svg></a></div>
@@ -142,10 +142,21 @@ python3 -m lab.bench check --with-opus</pre>
 <tr><td>Qwen4-35B Unbound gradient check</td><td>GPU, 120 GiB free</td></tr>
 <tr><td>Adapter fit on a cleared file</td><td>Same GPU as its model</td></tr>
 </tbody></table></div></section>
+<section class="wrap" id="findings">
+<div class="eyebrow">Findings · 24 Dec 2026</div>
+<div class="row"><h2>Training made it worse, so far</h2><a class="link" href="https://github.com/aryan0078/qwen4-coding-lab/blob/main/docs/FINDINGS.md">What we learned <svg><use href="#out"/></svg></a></div>
+<p>We trained two versions on other models’ solutions. Both passed fewer tasks than the unchanged model, because they often kept thinking until they ran out of room.</p>
+<div class="tablewrap"><table class="results raw"><thead><tr><th>Version</th><th>Tasks passed</th><th>Ran out of room</th></tr></thead><tbody>
+<tr><td>Unchanged Unbound</td><td>90 of 150</td><td>16 of 150</td></tr>
+<tr><td>Trained on project fixes</td><td>54 of 150</td><td>81 of 150</td></tr>
+<tr><td>Trained on puzzles, stopped early</td><td>8 of 30</td><td>20 of 30</td></tr>
+</tbody></table></div>
+<p class="footnote">30 small tasks, up to five rounds, same settings for every version. Self-reported and not yet repeated by anyone else. Neither version is released. <a href="https://github.com/aryan0078/qwen4-coding-lab/blob/main/docs/results/2026-12-24-three-way/README.md">See the evidence</a>.</p>
+</section>
 <section class="band" id="research"><div class="wrap"><div class="row"><h2>Research plan</h2><a class="link" href="https://github.com/aryan0078/qwen4-coding-lab/issues/18">Project goal <svg><use href="#out"/></svg></a></div>
 <div class="tracks">
 <article><div class="eyebrow">01 / Baseline</div><h3>Measure the starting point</h3><p>Build 24 development tasks across three tracks. Reproduce the comparison on independent hardware before training.</p><a class="link" href="https://github.com/aryan0078/qwen4-coding-lab/milestone/1">First milestone <svg><use href="#out"/></svg></a></article>
-<article><div class="eyebrow">02 / Recovery</div><h3>Learn from failed edits</h3><p>Replay two continuations from the same mistake. Test whether verified repairs teach better decisions than ordinary examples.</p><a class="link" href="https://github.com/aryan0078/qwen4-coding-lab/issues/5">Study recovery <svg><use href="#out"/></svg></a></article>
+<article><div class="eyebrow">02 / Training</div><h3>Learn from its own answers</h3><p>Pair the model’s short correct answers with its wrong or endless ones. Stop if it writes longer answers or stops finishing.</p><a class="link" href="https://github.com/aryan0078/qwen4-coding-lab/issues/33">Help with training <svg><use href="#out"/></svg></a></article>
 <article><div class="eyebrow">03 / Memory</div><h3>Test the memory reader</h3><p>Compare a small adapter on Qwen4’s n-gram reader with equally sized attention updates and a shuffled lookup control.</p><a class="link" href="https://github.com/aryan0078/qwen4-coding-lab/blob/main/docs/PLAN.md">Read the full plan <svg><use href="#out"/></svg></a></article>
 </div></div></section>
 <section class="wrap split" id="ai"><div><div class="eyebrow">Contributor tools</div><h2>Work with AI</h2><p>Give a coding assistant one focused task. Work only with public or synthetic data. Keep the holdout offline. Review every change before submitting.</p><a class="link" href="https://github.com/aryan0078/qwen4-coding-lab/blob/main/docs/AI_GUIDE.md">Read the AI guide <svg><use href="#out"/></svg></a><a class="link" href="https://github.com/aryan0078/qwen4-coding-lab/blob/main/docs/DATA.md">How we protect unseen tasks <svg><use href="#out"/></svg></a></div>

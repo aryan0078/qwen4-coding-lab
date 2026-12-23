@@ -103,6 +103,21 @@ python3 -m lab.open_tests run --base-url http://127.0.0.1:8000/v1 --model qwen4 
 
 To share a run, follow the [reporting guide](REPORTING.md). It appears on the [benchmark totals page](https://aryan0078.github.io/qwen4-coding-lab/results.html).
 
+## Run it and fix it, a separate score
+
+The normal test gives one try, and the model can't run its code. This one lets it check its own work:
+
+1. The model answers as usual. That first answer is scored too.
+2. It writes a few small checks of its own. Any example printed in the task is added.
+3. Its program runs on those checks in Docker. It sees wrong results, crashes and timeouts, and may send a fix, up to three times.
+4. The last program is scored. The hidden cases are never shown to it.
+
+```bash
+python3 -m lab.fix_loop --suite core-v2 --base-url http://127.0.0.1:8000/v1 --model qwen4 --out runs/fix-01
+```
+
+`summary.json` gives both scores, the tasks that fixing gained or broke, and the tokens used. **Never compare the fixed score with a one-attempt score**, including the Opus results. Opus has not run this test yet. `tasks.jsonl` holds the model's answers, so review it before sharing.
+
 ## Add a benchmark
 
 1. Propose what ability the suite isolates and why existing tasks miss it. Check for overlap. Use a new version directory such as `benchmarks/my-suite-v1/`. Keep published versions immutable. For one proposed task, submit it to a draft suite issue until enough tasks exist to balance all tracks.

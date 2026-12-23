@@ -1,12 +1,24 @@
 # Research plan
 
-[Project home](../README.md) · [Run protocol](RUNS.md) · [Task and compute contributions](../CONTRIBUTING.md)
+[Project home](../README.md) · [Findings so far](FINDINGS.md) · [Run protocol](RUNS.md) · [Task and compute contributions](../CONTRIBUTING.md)
 
 ## The question
 
 At a fixed inference budget, can a model learn to recover from a plausible but wrong edit on a project it has never seen? Once that effect is isolated, does tuning the way Qwen4 reads its existing memory improve it further?
 
 The first deliverable is a baseline that two independent contributors can reproduce. No projected score or schedule is treated as a result.
+
+## Where this stands · 24 December 2026
+
+Two exploratory training pilots made the model worse. They did not follow the H1 design below: they had no matched control arm and used no recovery examples, so they don't test H1. They do change the order of work. [Findings and evidence](FINDINGS.md)
+
+1. **Before any new training:** measure low reasoning effort, adapter strength, and letting the model run and fix its code.
+2. **Next training:** preference pairs from the model's own answers, scored per token. At most a third may be "shorter is better" pairs.
+3. **Then H1 and H2.** Apply the same stop check to every arm.
+
+**Stop check for every training run.** Before training and every few steps, the model answers a few held-back practice problems. Don't keep a version that leaves more of them unfinished, or writes clearly longer answers, even if its error is lower.
+
+**Release rule.** A trained version must pass more tasks than the unchanged model in the same test, over several rounds, without more cut-off answers. The stricter promotion gate in phase 4 still applies to any claim of improvement on unseen tasks.
 
 ## Data boundaries
 
