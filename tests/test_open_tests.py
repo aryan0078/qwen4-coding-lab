@@ -87,7 +87,8 @@ class OpenTests(unittest.TestCase):
                 (folder / "credit.json").write_text(json.dumps(info))
                 (folder / "candidate.jsonl").write_text("\n".join(map(json.dumps, rows)))
             write()
-            core, opened = catalog.reports(Path(d))
+            found = catalog.reports(Path(d))
+            core, opened = found["core-v2"], found[o.SUITE]
             self.assertEqual((core, len(opened), opened[0]["passed"]), ([], 1, 164))
             self.assertEqual(catalog.build(Path(d)), [])
             bad = copy.deepcopy(rows)
@@ -99,8 +100,9 @@ class OpenTests(unittest.TestCase):
                     catalog.reports(Path(d))
 
     def test_totals_page_uses_only_validated_reports(self):
-        core, opened = catalog.reports(catalog.ROOT / "reports")
-        data = catalog.totals(core, opened)
+        found = catalog.reports(catalog.ROOT / "reports")
+        core, opened = found["core-v2"], found[o.SUITE]
+        data = catalog.totals(found)
         self.assertEqual((data["core"]["tasks"], data["core"]["cases"]), (18, 189))
         self.assertEqual((data["open"]["tasks"], data["open"]["cases"]), (164, o.CASES))
         page = (catalog.ROOT / "docs/results.html").read_text()
@@ -111,7 +113,7 @@ class OpenTests(unittest.TestCase):
         page = (catalog.ROOT / "docs/index.html").read_text()
         self.assertIn("assets/live.js", page)
         self.assertNotRegex(page, r"\d+ / 18 passed|77\.8%")
-        for run in catalog.reports(catalog.ROOT / "reports")[0]:
+        for run in catalog.reports(catalog.ROOT / "reports")["core-v2"]:
             self.assertEqual(len(run["tasks"]), 18)
             self.assertEqual(sum(t[3] == "pass" for t in run["tasks"]), run["passed"])
             self.assertEqual(sum(t[1] and t[3] == "pass" for t in run["tasks"]), run["original"])

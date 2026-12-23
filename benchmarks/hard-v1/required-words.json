@@ -1,0 +1,259 @@
+{
+ "id": "required-words",
+ "track": "algo",
+ "family": "automaton-word-count",
+ "author": "@aryan0078",
+ "license": "Apache-2.0",
+ "origin": "Original brief, reference and cases written for this suite with help from Claude Opus 5.6. Expected values were cross-checked with an independent implementation.",
+ "prompt": "Count strings that contain some words and avoid others.\n\ndata = {\"letters\": text, \"need\": [words], \"ban\": [words], \"length\": n, \"mod\": m}. Return how many strings of exactly n characters over the distinct letters in letters contain every word of need at least once as a contiguous substring and no word of ban, modulo m.\n\nOccurrences may overlap, and one word may contain another. If a needed word contains a banned word, the answer is 0. Words are not empty, use only the given letters, and are distinct across both lists.\n\nLimits: at most 4 letters, 4 needed words and 4 banned words, each of at most 5 characters. n is from 0 to 10^15, and m from 1 to 1,000,000,007. The reachable states of a suitable automaton number at most 60. All cases together must finish in about 3 seconds in plain Python, so stepping through n one character at a time is too slow.\n\nExample input: {\"letters\": \"abc\", \"need\": [\"cb\"], \"ban\": [\"a\"], \"length\": 5, \"mod\": 10}\nExample output: 6",
+ "reference": "from operator import mul\n\ndef solve(data):\n    letters, need, ban, n, mod = data[\"letters\"], data[\"need\"], data[\"ban\"], data[\"length\"], data[\"mod\"]\n    words = need + ban\n    nodes = {w[:i] for w in words for i in range(len(w) + 1)} | {\"\"}\n    everything = (1 << len(need)) - 1\n\n    def step(node, mask, c):\n        text = node + c\n        if any(text.endswith(w) for w in ban):\n            return None\n        for i, w in enumerate(need):\n            if text.endswith(w):\n                mask |= 1 << i\n        while text not in nodes:\n            text = text[1:]\n        return text, mask\n\n    index, order, rows = {(\"\", 0): 0}, [(\"\", 0)], []\n    for state in order:\n        row = {}\n        for c in letters:\n            after = step(*state, c)\n            if after is not None:\n                if after not in index:\n                    index[after] = len(order)\n                    order.append(after)\n                row[index[after]] = row.get(index[after], 0) + 1\n        rows.append(row)\n    size = len(order)\n    matrix = [[row.get(j, 0) % mod for j in range(size)] for row in rows]\n    vector = [int(mask == everything) % mod for _, mask in order]\n    while n:\n        if n & 1:\n            vector = [sum(map(mul, row, vector)) % mod for row in matrix]\n        n >>= 1\n        if n:\n            columns = list(zip(*matrix))\n            matrix = [[sum(map(mul, row, col)) % mod for col in columns] for row in matrix]\n    return vector[0]\n",
+ "cases": [
+  {
+   "input": {
+    "letters": "abcd",
+    "need": [
+     "aa"
+    ],
+    "ban": [
+     "bcb",
+     "addc",
+     "bac",
+     "cdc"
+    ],
+    "length": 1000000000000000,
+    "mod": 1000000
+   },
+   "expected": 188055
+  },
+  {
+   "input": {
+    "letters": "ab",
+    "need": [
+     "aa"
+    ],
+    "ban": [
+     "aab",
+     "abb"
+    ],
+    "length": 89,
+    "mod": 1000000007
+   },
+   "expected": 1980
+  },
+  {
+   "input": {
+    "letters": "ab",
+    "need": [
+     "ab",
+     "aaab"
+    ],
+    "ban": [
+     "bb"
+    ],
+    "length": 8,
+    "mod": 10
+   },
+   "expected": 9
+  },
+  {
+   "input": {
+    "letters": "abc",
+    "need": [
+     "accb",
+     "ba"
+    ],
+    "ban": [
+     "bcab",
+     "bbba"
+    ],
+    "length": 1000000000000000,
+    "mod": 998244353
+   },
+   "expected": 283468389
+  },
+  {
+   "input": {
+    "letters": "ab",
+    "need": [
+     "a"
+    ],
+    "ban": [
+     "ab",
+     "aabb"
+    ],
+    "length": 3,
+    "mod": 1000000007
+   },
+   "expected": 3
+  },
+  {
+   "input": {
+    "letters": "ab",
+    "need": [
+     "aab",
+     "bb"
+    ],
+    "ban": [
+     "ba"
+    ],
+    "length": 7,
+    "mod": 10
+   },
+   "expected": 4
+  },
+  {
+   "input": {
+    "letters": "abcd",
+    "need": [
+     "dadd",
+     "add"
+    ],
+    "ban": [
+     "baab",
+     "aba"
+    ],
+    "length": 10412667844,
+    "mod": 1000000007
+   },
+   "expected": 16260876
+  },
+  {
+   "input": {
+    "letters": "ab",
+    "need": [
+     "abb"
+    ],
+    "ban": [
+     "aab",
+     "bb"
+    ],
+    "length": 8,
+    "mod": 1000000007
+   },
+   "expected": 0
+  },
+  {
+   "input": {
+    "letters": "ab",
+    "need": [
+     "bbbb",
+     "ab",
+     "aaba"
+    ],
+    "ban": [],
+    "length": 476520388950,
+    "mod": 998244353
+   },
+   "expected": 939895906
+  },
+  {
+   "input": {
+    "letters": "ab",
+    "need": [
+     "a",
+     "b"
+    ],
+    "ban": [
+     "aaaa",
+     "aba"
+    ],
+    "length": 5,
+    "mod": 10
+   },
+   "expected": 7
+  },
+  {
+   "input": {
+    "letters": "ab",
+    "need": [
+     "a",
+     "baab"
+    ],
+    "ban": [
+     "aaaa",
+     "abbb"
+    ],
+    "length": 8,
+    "mod": 1000000007
+   },
+   "expected": 55
+  },
+  {
+   "input": {
+    "letters": "ab",
+    "need": [
+     "bb",
+     "aa",
+     "aaab"
+    ],
+    "ban": [
+     "bab"
+    ],
+    "length": 1000000000000000,
+    "mod": 1000000007
+   },
+   "expected": 720094637
+  },
+  {
+   "input": {
+    "letters": "ab",
+    "need": [
+     "aa",
+     "a"
+    ],
+    "ban": [
+     "aaba",
+     "bba"
+    ],
+    "length": 8,
+    "mod": 97
+   },
+   "expected": 28
+  },
+  {
+   "input": {
+    "letters": "ab",
+    "need": [
+     "b"
+    ],
+    "ban": [
+     "a",
+     "abb"
+    ],
+    "length": 5,
+    "mod": 1000000007
+   },
+   "expected": 1
+  },
+  {
+   "input": {
+    "letters": "ab",
+    "need": [
+     "ab",
+     "aba"
+    ],
+    "ban": [
+     "abb"
+    ],
+    "length": 1000000000000000,
+    "mod": 998244353
+   },
+   "expected": 998179257
+  },
+  {
+   "input": {
+    "letters": "abc",
+    "need": [
+     "ccb"
+    ],
+    "ban": [
+     "ab",
+     "bc"
+    ],
+    "length": 6,
+    "mod": 1000000007
+   },
+   "expected": 39
+  }
+ ]
+}

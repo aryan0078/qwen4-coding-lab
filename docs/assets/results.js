@@ -16,7 +16,7 @@ const number = n => n.toLocaleString('en-US');
 const score = (passed, tasks) => passed + '/' + tasks + ' · ' + (100 * passed / tasks).toFixed(1) + '%';
 
 function show(data) {
-  const suites = [['Core-v2', data.core], ['HumanEval+', data.open]];
+  const suites = [['Core-v2', data.core], ['Hard-v1', data.hard], ['HumanEval+', data.open]];
   const runs = suites.flatMap(([suite, s]) => s.runs.map(r => ({...r, suite, tasks: s.tasks})));
   runs.sort((a, b) => b.utc.localeCompare(a.utc));
   const stats = [
@@ -34,7 +34,15 @@ function show(data) {
 
   $('#suites').replaceChildren(...suites.map(([name, s]) => {
     const tr = element('tr');
-    const best = s.runs.length ? score(Math.max(...s.runs.map(r => r.passed)), s.tasks) : 'No runs yet';
+    // Hard-v1 varies a lot between runs, so show the average per model and author, never the luckiest run.
+    const groups = Object.values(s.runs.reduce((all, r) => {
+      (all[name === 'Hard-v1' ? r.author + r.model : r.id] ||= []).push(r);
+      return all;
+    }, {}));
+    const mean = g => g.reduce((n, r) => n + r.passed, 0) / g.length;
+    const top = groups.sort((a, b) => mean(b) - mean(a))[0];
+    const best = !top ? 'No runs yet' : top.length === 1 ? score(top[0].passed, s.tasks) :
+      (100 * mean(top) / s.tasks).toFixed(1) + '% · average of ' + top.length + ' runs';
     for (const text of [name, number(s.tasks), number(s.cases), number(s.runs.length), best]) tr.append(element('td', text));
     return tr;
   }));
@@ -50,13 +58,24 @@ function show(data) {
     $('#gap').textContent = 'We don’t know yet. Nobody has published a run with Qwen4 and Opus 5.5 on the same lab tasks. The gap will appear here when someone does.';
   }
 
+  const hard = data.hard.runs.find(r => r.opus != null);
+  if (hard) {
+    const easier = $('#gap').textContent;
+    const same = data.hard.runs.filter(r => r.author === hard.author && r.model === hard.model);
+    const total = same.reduce((n, r) => n + r.passed, 0);
+    const answers = same.length * data.hard.tasks, behind = total / answers < hard.opus / data.hard.tasks;
+    $('#gap').replaceChildren(element('strong', behind ? 'Not at Opus level.' : 'Harder tasks.'), ' On the ' + data.hard.tasks + ' harder tasks, ' + hard.model +
+      ' got ' + total + ' of ' + answers + ' answers right over ' + same.length + (same.length === 1 ? ' run' : ' runs') + '. Opus 5.5 got ' + hard.opus + ' of ' + data.hard.tasks +
+      ' in one run. ' + easier);
+  }
+
   $('#all').replaceChildren(...runs.map(r => {
     const line = element('article', '', 'runrow'), handle = r.author.slice(1);
     const who = element('div'), author = element('a', r.author, 'link');
     author.href = 'https://github.com/' + encodeURIComponent(handle);
     who.append(author, element('small', r.utc.slice(0, 10) + ' UTC'));
     const config = element('div');
-    config.append(element('b', r.model), element('small', r.hardware + (r.reasoning ? ' · Reasoning: ' + r.reasoning : '')));
+    config.append(element('b', r.model), element('small', r.hardware + (r.reasoning ? ' · Reasoning: ' + r.reasoning : '') + ' · ' + number(r.limit) + '-token limit'));
     const result = element('div', '', 'rscore');
     result.append(element('b', score(r.passed, r.tasks)), element('small', r.suite));
     const evidence = element('a', 'Evidence ', 'link');

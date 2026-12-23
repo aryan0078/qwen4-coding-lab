@@ -167,7 +167,7 @@ def request(task, arm, args):
         payload["thinking"] = True
         payload["reasoning_effort"] = os.environ["LAB_REASONING_EFFORT"]
     req = Request(url, canonical(payload).encode(), headers)
-    with build_opener(NoRedirect()).open(req, timeout=300) as response:
+    with build_opener(NoRedirect()).open(req, timeout=1800) as response:
         result = json.load(response)
     returned = result.get("model")
     if not isinstance(returned, str) or not returned or (opus and returned != OPUS):
@@ -276,7 +276,13 @@ def run(tasks, args, protocol):
     print("Saved", directory)
 
 
-def make_protocol(tasks, name, max_tokens=4096):
+def standard_cap(name):
+    """Output tokens allowed per answer, thinking included. The archived core-v1 keeps its old limit."""
+    return 4096 if name == "core-v1" else 16384
+
+
+def make_protocol(tasks, name, max_tokens=None):
+    max_tokens = max_tokens or standard_cap(name)
     protocol = {"version": "python-function-v1", "image": IMAGE,
                 "max_tokens": max_tokens, "suite": name}
     if name != "core-v1":
@@ -289,13 +295,15 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("action", choices=["check", "verify", "run"])
     p.add_argument("--suite", type=Path, default=CURRENT)
-    p.add_argument("--max-tokens", type=int, default=4096)
+    p.add_argument("--max-tokens", type=int, help="Default: the standard limit of the suite")
     p.add_argument("--base-url")
     p.add_argument("--model")
     p.add_argument("--author", type=public_author, help="Public GitHub handle for shared results")
     p.add_argument("--out", type=Path)
     p.add_argument("--with-opus", action="store_true", help="Send paid requests to Anthropic")
     args = p.parse_args()
+    if args.max_tokens is None:
+        args.max_tokens = standard_cap(args.suite.name)
     if not 256 <= args.max_tokens <= 16384:
         p.error("Set a shared output cap between 256 and 16384")
     try:

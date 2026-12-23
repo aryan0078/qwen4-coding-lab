@@ -1,0 +1,5207 @@
+{
+ "id": "cascade-layers",
+ "track": "web",
+ "family": "style-cascade",
+ "author": "@aryan0078",
+ "license": "Apache-2.0",
+ "origin": "Original brief, reference and cases written for this suite with help from Claude Opus 5.6. Expected values were cross-checked with an independent implementation.",
+ "prompt": "Compute two custom properties for every element of a small page, following the CSS cascade.\n\ndata = {\"layers\": [names], \"tree\": node, \"rules\": [rule, ...]}.\nnode = {\"tag\", optional \"id\", \"classes\", \"style\", \"children\"}. style is a list of declarations. The tree root has no parent and no siblings.\nrule = {\"layer\": name or null, \"selector\": text, \"declarations\": [declaration, ...]}, in source order.\ndeclaration = [property, value, important], with property \"--p\" or \"--q\".\n\n\"--p\" is inherited and has the initial value \"p0\". \"--q\" is not inherited and has the initial value \"q0\". Return [p, q] for each element in document order (parent first, then its children in order).\n\nSelectors are comma lists of complex selectors with the combinators descendant (space), \">\", \"+\" and \"~\", with optional spaces around the last three. Compounds use tag, \"*\", \"#id\", \".class\", \":first-child\", \":last-child\", \":nth-child(...)\", \":not(...)\", \":is(...)\" and \":where(...)\". nth-child takes a number, odd, even or an+b with optional spaces, such as \"-n+2\" or \"3n - 1\", and counts from 1. The last three take comma lists of simple compounds without combinators. The root element matches :first-child, :last-child and :nth-child(1).\n\nSpecificity counts ids, then classes and pseudo-classes, then tags. \"*\" counts nothing. \":where\" counts nothing. \":not\" and \":is\" count as their most specific argument, whether or not that one matched. For a comma list, a rule uses the most specific selector that matches the element.\n\nWhich declaration wins, in this order:\n1. Important beats normal.\n2. Inline style beats rules of the same importance, whatever their layer.\n3. Layers: for normal declarations, a later name in layers beats an earlier one, and rules without a layer beat all layers. For important declarations this order is fully reversed.\n4. Higher specificity.\n5. Later in source order, then later within the rule.\n\nThe winning value may be a keyword:\n- \"inherit\": the parent's computed value of that property; the initial value for the root.\n- \"initial\": the initial value.\n- \"unset\": like inherit for \"--p\", like initial for \"--q\".\n- \"revert-layer\": decide again without any declarations, normal or important, of the layer this one came from. Rules without a layer count as one layer here. It may happen repeatedly. If nothing is left, treat it as unset. It appears only in normal declarations of rules.\nWith no declaration at all, the result is as for unset.\n\nAt most 40 elements and 20 rules.\n\nExample input: {\"layers\": [\"ui\", \"top\"], \"tree\": {\"tag\": \"a\", \"classes\": [\"m\"], \"children\": [{\"tag\": \"a\", \"classes\": [\"n\", \"o\"], \"children\": []}]}, \"rules\": [{\"layer\": \"top\", \"selector\": \"a.m\", \"declarations\": [[\"--p\", \"initial\", true], [\"--q\", \"v0\", true], [\"--q\", \"v0\", false]]}, {\"layer\": \"ui\", \"selector\": \"a:where(i, a)\", \"declarations\": [[\"--q\", \"v1\", true], [\"--p\", \"v1\", true], [\"--p\", \"initial\", false]]}, {\"layer\": null, \"selector\": \".m>a.m\", \"declarations\": [[\"--q\", \"v2\", false]]}, {\"layer\": null, \"selector\": \"b.o\", \"declarations\": [[\"--p\", \"v3\", true], [\"--q\", \"unset\", true], [\"--p\", \"v3\", false]]}]}\nExample output: [[\"v1\", \"v1\"], [\"v1\", \"v1\"]]",
+ "reference": "import re\n\ndef solve(data):\n    nodes = []\n\n    def walk(node, parent, index, siblings):\n        me = {\"tag\": node[\"tag\"], \"id\": node.get(\"id\"), \"classes\": node.get(\"classes\", []),\n              \"style\": node.get(\"style\", []), \"parent\": parent, \"index\": index, \"siblings\": siblings}\n        siblings.append(me)\n        nodes.append(me)\n        below = []\n        for i, child in enumerate(node.get(\"children\", [])):\n            walk(child, me, i, below)\n\n    walk(data[\"tree\"], None, 0, [])\n\n    def cut(text, seps):\n        out, depth, last = [], 0, 0\n        for i, c in enumerate(text):\n            depth += (c == \"(\") - (c == \")\")\n            if c in seps and depth == 0:\n                out.append(text[last:i])\n                last = i + 1\n        return out + [text[last:]]\n\n    def nth(text, n):\n        text = text.replace(\" \", \"\")\n        text = {\"odd\": \"2n+1\", \"even\": \"2n\"}.get(text, text)\n        if \"n\" not in text:\n            return n == int(text)\n        a, b = text.split(\"n\")\n        a = int(a + \"1\") if a in (\"\", \"+\", \"-\") else int(a)\n        b = int(b or 0)\n        return n == b if a == 0 else (n - b) % a == 0 and (n - b) // a >= 0\n\n    def compound(text):\n        parts = re.findall(r\":[a-z-]+(?:\\([^()]*\\))?|[.#]?[\\w-]+|\\*\", text)\n        tests, weight = [], [0, 0, 0]\n        for p in parts:\n            if p == \"*\":\n                continue\n            if p[0] == \"#\":\n                weight[0] += 1\n                tests.append(lambda e, v=p[1:]: e[\"id\"] == v)\n            elif p[0] == \".\":\n                weight[1] += 1\n                tests.append(lambda e, v=p[1:]: v in e[\"classes\"])\n            elif p[0] != \":\":\n                weight[2] += 1\n                tests.append(lambda e, v=p: e[\"tag\"] == v)\n            elif p in (\":first-child\", \":last-child\"):\n                weight[1] += 1\n                tests.append(lambda e, last=p == \":last-child\": e[\"index\"] == (len(e[\"siblings\"]) - 1 if last else 0))\n            else:\n                name, body = p[1:-1].split(\"(\", 1)\n                if name == \"nth-child\":\n                    weight[1] += 1\n                    tests.append(lambda e, v=body: nth(v, e[\"index\"] + 1))\n                    continue\n                inner = [compound(x.strip()) for x in body.split(\",\")]\n                if name != \"where\":\n                    top = max(w for _, w in inner)\n                    weight = [a + b for a, b in zip(weight, top)]\n                tests.append(lambda e, inner=inner, yes=name != \"not\": any(t(e) for t, _ in inner) == yes)\n        return (lambda e: all(t(e) for t in tests)), weight\n\n    def selector(text):\n        pieces, steps = [], []\n        for word in re.sub(r\"\\s*([>+~])\\s*(?![^()]*\\))\", r\" \\1 \", text.strip()).split(\" \"):\n            if not word:\n                continue\n            if pieces and pieces[-1].count(\"(\") > pieces[-1].count(\")\"):\n                pieces[-1] += \" \" + word\n            elif word in (\">\", \"+\", \"~\"):\n                steps.append(word)\n            else:\n                if len(steps) < len(pieces):\n                    steps.append(\" \")\n                pieces.append(word)\n        parsed = [compound(p) for p in pieces]\n        weight = tuple(sum(w[i] for _, w in parsed) for i in range(3))\n\n        def match(e, k):\n            if not parsed[k][0](e):\n                return False\n            if k == 0:\n                return True\n            step = steps[k - 1]\n            if step in \" >\":\n                p = e[\"parent\"]\n                while p:\n                    if match(p, k - 1):\n                        return True\n                    if step == \">\":\n                        return False\n                    p = p[\"parent\"]\n                return False\n            before = e[\"siblings\"][:e[\"index\"]]\n            return any(match(s, k - 1) for s in (before[-1:] if step == \"+\" else before))\n\n        return (lambda e: match(e, len(parsed) - 1)), weight\n\n    rules = [([selector(s) for s in cut(r[\"selector\"], \",\")], r) for r in data[\"rules\"]]\n    rank = {name: i for i, name in enumerate(data[\"layers\"])}\n    rank[None] = len(rank)\n    done = {}\n    result = []\n    for e in nodes:\n        found = {\"--p\": [], \"--q\": []}\n        for order, (choices, rule) in enumerate(rules):\n            weights = [w for test, w in choices if test(e)]\n            if weights:\n                layer = rank[rule[\"layer\"]]\n                for i, (prop, value, important) in enumerate(rule[\"declarations\"]):\n                    found[prop].append(((important, 0, -layer if important else layer, max(weights), order, i), layer, value))\n        for i, (prop, value, important) in enumerate(e[\"style\"]):\n            found[prop].append(((important, 1, 0, (0, 0, 0), 0, i), None, value))\n        final = []\n        for k, prop in enumerate((\"--p\", \"--q\")):\n            above = done[id(e[\"parent\"])][k] if e[\"parent\"] else prop[2] + \"0\"\n            pool = found[prop]\n            value = \"unset\"\n            while pool:\n                _, layer, value = max(pool, key=lambda x: x[0])\n                if value != \"revert-layer\":\n                    break\n                pool = [x for x in pool if x[1] != layer]\n                value = \"unset\"\n            if value == \"unset\":\n                value = \"inherit\" if prop == \"--p\" else \"initial\"\n            final.append({\"inherit\": above, \"initial\": prop[2] + \"0\"}.get(value, value))\n        done[id(e)] = final\n        result.append(final)\n    return result\n",
+ "cases": [
+  {
+   "input": {
+    "layers": [
+     "top",
+     "ui"
+    ],
+    "tree": {
+     "tag": "b",
+     "classes": [
+      "n",
+      "m"
+     ],
+     "children": [
+      {
+       "tag": "i",
+       "id": "x",
+       "classes": [
+        "n",
+        "o"
+       ],
+       "children": [
+        {
+         "tag": "a",
+         "id": "z3",
+         "classes": [
+          "m",
+          "o"
+         ],
+         "children": [
+          {
+           "tag": "a",
+           "classes": [
+            "n"
+           ]
+          },
+          {
+           "tag": "a",
+           "classes": [
+            "n"
+           ]
+          },
+          {
+           "tag": "b",
+           "classes": [
+            "m",
+            "o"
+           ],
+           "style": [
+            [
+             "--p",
+             "initial",
+             true
+            ]
+           ]
+          }
+         ]
+        },
+        {
+         "tag": "i",
+         "classes": [],
+         "style": [
+          [
+           "--p",
+           "unset",
+           true
+          ]
+         ],
+         "children": [
+          {
+           "tag": "b",
+           "classes": [
+            "m",
+            "n"
+           ]
+          },
+          {
+           "tag": "i",
+           "id": "z9",
+           "classes": [
+            "m"
+           ]
+          }
+         ]
+        },
+        {
+         "tag": "b",
+         "classes": [
+          "m",
+          "o"
+         ],
+         "style": [
+          [
+           "--p",
+           "s1",
+           true
+          ]
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "i",
+       "classes": []
+      },
+      {
+       "tag": "b",
+       "classes": []
+      },
+      {
+       "tag": "i",
+       "id": "k13",
+       "classes": []
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": "top",
+      "selector": "#x~a.m, i",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ".m",
+      "declarations": [
+       [
+        "--p",
+        "inherit",
+        false
+       ],
+       [
+        "--q",
+        "v1",
+        false
+       ],
+       [
+        "--p",
+        "initial",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ".n:nth-child(-n+2) + .n:nth-child(-n+2)",
+      "declarations": [
+       [
+        "--p",
+        "v2",
+        false
+       ],
+       [
+        "--p",
+        "revert-layer",
+        false
+       ],
+       [
+        "--q",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": "i b",
+      "declarations": [
+       [
+        "--q",
+        "initial",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "#x, #k3 a",
+      "declarations": [
+       [
+        "--q",
+        "v4",
+        false
+       ],
+       [
+        "--q",
+        "inherit",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ":first-child~#x>i:nth-child(even), :is(#k3)",
+      "declarations": [
+       [
+        "--p",
+        "v5",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": "a>.m:where(b), :not(#x, #x)",
+      "declarations": [
+       [
+        "--q",
+        "v6",
+        true
+       ],
+       [
+        "--p",
+        "unset",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": "i:nth-child(even) + .n",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "inherit",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ".o + .m.n",
+      "declarations": [
+       [
+        "--q",
+        "v8",
+        true
+       ],
+       [
+        "--p",
+        "v8",
+        true
+       ],
+       [
+        "--p",
+        "v8",
+        false
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "s1",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "q0"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "ui",
+     "top",
+     "base"
+    ],
+    "tree": {
+     "tag": "i",
+     "id": "z1",
+     "classes": [
+      "n",
+      "o"
+     ],
+     "children": [
+      {
+       "tag": "b",
+       "classes": [],
+       "style": [
+        [
+         "--q",
+         "initial",
+         true
+        ]
+       ],
+       "children": [
+        {
+         "tag": "a",
+         "classes": [],
+         "style": [
+          [
+           "--p",
+           "inherit",
+           false
+          ]
+         ],
+         "children": [
+          {
+           "tag": "i",
+           "classes": []
+          },
+          {
+           "tag": "b",
+           "id": "k5",
+           "classes": [
+            "n",
+            "m"
+           ]
+          }
+         ]
+        },
+        {
+         "tag": "b",
+         "classes": [],
+         "children": [
+          {
+           "tag": "i",
+           "id": "k7",
+           "classes": [
+            "n",
+            "o"
+           ]
+          },
+          {
+           "tag": "b",
+           "classes": [
+            "n"
+           ],
+           "style": [
+            [
+             "--q",
+             "s1",
+             true
+            ]
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "i",
+       "classes": []
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": "base",
+      "selector": "#x, .m:last-child + #x i",
+      "declarations": [
+       [
+        "--p",
+        "inherit",
+        false
+       ],
+       [
+        "--p",
+        "v0",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "* > a:not(.o) ~ b:last-child",
+      "declarations": [
+       [
+        "--p",
+        "v1",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ".m:where(a, a.m, *)",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--p",
+        "v2",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": "b~i, i *",
+      "declarations": [
+       [
+        "--p",
+        "revert-layer",
+        false
+       ],
+       [
+        "--q",
+        "v3",
+        false
+       ],
+       [
+        "--q",
+        "v3",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "i:nth-child(2n+1) #k3",
+      "declarations": [
+       [
+        "--q",
+        "initial",
+        true
+       ],
+       [
+        "--p",
+        "initial",
+        false
+       ],
+       [
+        "--p",
+        "v4",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ":nth-child(-n+2)>*",
+      "declarations": [
+       [
+        "--p",
+        "v5",
+        false
+       ],
+       [
+        "--p",
+        "initial",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ":nth-child(n+2)",
+      "declarations": [
+       [
+        "--p",
+        "v6",
+        false
+       ],
+       [
+        "--p",
+        "v6",
+        false
+       ],
+       [
+        "--q",
+        "v6",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ".o, b",
+      "declarations": [
+       [
+        "--q",
+        "v7",
+        false
+       ],
+       [
+        "--q",
+        "v7",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".m:not(.n) > a:is(#x, .o, .n), a.m",
+      "declarations": [
+       [
+        "--q",
+        "initial",
+        true
+       ],
+       [
+        "--p",
+        "unset",
+        true
+       ],
+       [
+        "--q",
+        "initial",
+        false
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "p0",
+     "v7"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "v3"
+    ],
+    [
+     "p0",
+     "v3"
+    ],
+    [
+     "v6",
+     "v6"
+    ],
+    [
+     "v1",
+     "v6"
+    ],
+    [
+     "p0",
+     "v7"
+    ],
+    [
+     "v6",
+     "s1"
+    ],
+    [
+     "v6",
+     "v6"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "base",
+     "top"
+    ],
+    "tree": {
+     "tag": "b",
+     "id": "z1",
+     "classes": [],
+     "children": [
+      {
+       "tag": "i",
+       "classes": [
+        "o",
+        "n"
+       ],
+       "children": [
+        {
+         "tag": "a",
+         "id": "z3",
+         "classes": [
+          "o"
+         ],
+         "children": [
+          {
+           "tag": "i",
+           "classes": []
+          },
+          {
+           "tag": "i",
+           "classes": [
+            "m"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "i",
+       "classes": [],
+       "style": [
+        [
+         "--q",
+         "s2",
+         false
+        ]
+       ],
+       "children": [
+        {
+         "tag": "b",
+         "classes": []
+        },
+        {
+         "tag": "i",
+         "classes": [
+          "o",
+          "m"
+         ]
+        },
+        {
+         "tag": "i",
+         "classes": [
+          "n"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": "base",
+      "selector": "a:is(i, a, #x)~.m:where(.o, i, #x), i",
+      "declarations": [
+       [
+        "--q",
+        "v0",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".n:nth-child(-n+2)",
+      "declarations": [
+       [
+        "--p",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "v1",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": "#k3, :last-child",
+      "declarations": [
+       [
+        "--q",
+        "v2",
+        false
+       ],
+       [
+        "--q",
+        "v2",
+        false
+       ],
+       [
+        "--p",
+        "inherit",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "a:where(#k3, .m.n, .o) + *",
+      "declarations": [
+       [
+        "--p",
+        "unset",
+        false
+       ],
+       [
+        "--p",
+        "v3",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ".o",
+      "declarations": [
+       [
+        "--p",
+        "v4",
+        true
+       ],
+       [
+        "--q",
+        "revert-layer",
+        false
+       ],
+       [
+        "--p",
+        "initial",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".m:is(.m) ~ .m",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": "#x > :where(a), .n:nth-child(2)~.m:is(i, #k3) > .m:last-child",
+      "declarations": [
+       [
+        "--q",
+        "v6",
+        false
+       ],
+       [
+        "--q",
+        "initial",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ".m:where(a), .m:not(.n, a) ~ b:last-child",
+      "declarations": [
+       [
+        "--q",
+        "v7",
+        false
+       ],
+       [
+        "--p",
+        "inherit",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ".m, .m.n",
+      "declarations": [
+       [
+        "--q",
+        "v8",
+        true
+       ],
+       [
+        "--p",
+        "v8",
+        false
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "p0",
+     "v2"
+    ],
+    [
+     "v4",
+     "v0"
+    ],
+    [
+     "v4",
+     "v2"
+    ],
+    [
+     "v4",
+     "v0"
+    ],
+    [
+     "v8",
+     "v8"
+    ],
+    [
+     "p0",
+     "v0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "v4",
+     "v8"
+    ],
+    [
+     "p0",
+     "v0"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "top"
+    ],
+    "tree": {
+     "tag": "i",
+     "classes": [
+      "o",
+      "n"
+     ],
+     "style": [
+      [
+       "--p",
+       "s2",
+       false
+      ]
+     ],
+     "children": [
+      {
+       "tag": "b",
+       "classes": [
+        "o",
+        "n"
+       ],
+       "children": [
+        {
+         "tag": "a",
+         "classes": [],
+         "children": [
+          {
+           "tag": "b",
+           "id": "k4",
+           "classes": [
+            "n",
+            "m"
+           ],
+           "style": [
+            [
+             "--q",
+             "inherit",
+             true
+            ]
+           ]
+          },
+          {
+           "tag": "b",
+           "id": "k5",
+           "classes": [
+            "m"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "i",
+       "classes": [],
+       "children": [
+        {
+         "tag": "i",
+         "classes": [
+          "o",
+          "m"
+         ],
+         "children": []
+        },
+        {
+         "tag": "i",
+         "id": "z8",
+         "classes": [
+          "n",
+          "m"
+         ],
+         "children": [
+          {
+           "tag": "i",
+           "classes": []
+          },
+          {
+           "tag": "i",
+           "classes": [],
+           "style": [
+            [
+             "--p",
+             "s2",
+             true
+            ]
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "b",
+       "id": "z11",
+       "classes": [
+        "o"
+       ],
+       "style": [
+        [
+         "--p",
+         "inherit",
+         true
+        ]
+       ]
+      },
+      {
+       "tag": "b",
+       "classes": []
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": null,
+      "selector": ":where(.m.n, .n)",
+      "declarations": [
+       [
+        "--p",
+        "v0",
+        false
+       ],
+       [
+        "--q",
+        "v0",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ":not(a, a), :is(a) > i~b:last-child",
+      "declarations": [
+       [
+        "--p",
+        "initial",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ":first-child",
+      "declarations": [
+       [
+        "--q",
+        "v2",
+        false
+       ],
+       [
+        "--p",
+        "revert-layer",
+        false
+       ],
+       [
+        "--p",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "a:not(.m.n, a, i), :not(#x) + b>.m.n",
+      "declarations": [
+       [
+        "--q",
+        "v3",
+        false
+       ],
+       [
+        "--q",
+        "v3",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "a:where(b.o) + .o > .m:first-child",
+      "declarations": [
+       [
+        "--q",
+        "revert-layer",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": "i",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--p",
+        "inherit",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "a.m~i",
+      "declarations": [
+       [
+        "--q",
+        "initial",
+        true
+       ],
+       [
+        "--q",
+        "initial",
+        false
+       ],
+       [
+        "--q",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": "#k3 a:is(a)",
+      "declarations": [
+       [
+        "--q",
+        "inherit",
+        true
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "p0",
+     "v0"
+    ],
+    [
+     "p0",
+     "v0"
+    ],
+    [
+     "p0",
+     "v2"
+    ],
+    [
+     "p0",
+     "v2"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "v2"
+    ],
+    [
+     "p0",
+     "v0"
+    ],
+    [
+     "p0",
+     "v2"
+    ],
+    [
+     "s2",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "top",
+     "base",
+     "ui"
+    ],
+    "tree": {
+     "tag": "i",
+     "classes": [
+      "n"
+     ],
+     "children": [
+      {
+       "tag": "a",
+       "id": "x",
+       "classes": [
+        "o",
+        "m"
+       ],
+       "children": [
+        {
+         "tag": "i",
+         "id": "k3",
+         "classes": [
+          "m"
+         ],
+         "children": [
+          {
+           "tag": "a",
+           "classes": []
+          },
+          {
+           "tag": "a",
+           "classes": [
+            "m"
+           ],
+           "style": [
+            [
+             "--q",
+             "s1",
+             true
+            ]
+           ]
+          },
+          {
+           "tag": "i",
+           "classes": [
+            "n",
+            "m"
+           ],
+           "style": [
+            [
+             "--p",
+             "s1",
+             false
+            ]
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "b",
+       "classes": [],
+       "children": [
+        {
+         "tag": "a",
+         "classes": [
+          "o"
+         ],
+         "children": [
+          {
+           "tag": "i",
+           "classes": [
+            "o"
+           ]
+          }
+         ]
+        },
+        {
+         "tag": "b",
+         "id": "x10",
+         "classes": [
+          "n"
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "a",
+       "id": "k11",
+       "classes": [
+        "m",
+        "n"
+       ]
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": "top",
+      "selector": "b.o",
+      "declarations": [
+       [
+        "--q",
+        "revert-layer",
+        false
+       ],
+       [
+        "--p",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ":nth-child(3n - 1) + .m:is(b.o, .o), #k3 *",
+      "declarations": [
+       [
+        "--p",
+        "v1",
+        false
+       ],
+       [
+        "--p",
+        "inherit",
+        false
+       ],
+       [
+        "--q",
+        "unset",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": "a:is(#k3, *)",
+      "declarations": [
+       [
+        "--p",
+        "v2",
+        false
+       ],
+       [
+        "--q",
+        "v2",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": "a.m",
+      "declarations": [
+       [
+        "--p",
+        "v3",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": "a:not(.m.n, b.o, i)",
+      "declarations": [
+       [
+        "--p",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".n:nth-child(2n+1) + .m.n + a",
+      "declarations": [
+       [
+        "--p",
+        "v5",
+        false
+       ],
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "v5",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ".n",
+      "declarations": [
+       [
+        "--q",
+        "v6",
+        true
+       ],
+       [
+        "--p",
+        "initial",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ".o, .n",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--p",
+        "v7",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "#x",
+      "declarations": [
+       [
+        "--q",
+        "v8",
+        false
+       ],
+       [
+        "--q",
+        "revert-layer",
+        false
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "v7",
+     "v2"
+    ],
+    [
+     "v7",
+     "q0"
+    ],
+    [
+     "v7",
+     "q0"
+    ],
+    [
+     "v7",
+     "s1"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "v7",
+     "v2"
+    ],
+    [
+     "v7",
+     "q0"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "v6"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "base",
+     "ui"
+    ],
+    "tree": {
+     "tag": "i",
+     "classes": [],
+     "style": [
+      [
+       "--q",
+       "unset",
+       false
+      ]
+     ],
+     "children": [
+      {
+       "tag": "a",
+       "classes": [
+        "n",
+        "o"
+       ],
+       "children": [
+        {
+         "tag": "b",
+         "classes": [],
+         "style": [
+          [
+           "--p",
+           "initial",
+           false
+          ]
+         ],
+         "children": []
+        },
+        {
+         "tag": "i",
+         "classes": [],
+         "children": [
+          {
+           "tag": "a",
+           "classes": [
+            "o",
+            "m"
+           ],
+           "style": [
+            [
+             "--q",
+             "s2",
+             false
+            ]
+           ]
+          },
+          {
+           "tag": "b",
+           "classes": [
+            "o"
+           ]
+          },
+          {
+           "tag": "i",
+           "id": "x7",
+           "classes": [
+            "m",
+            "o"
+           ],
+           "style": [
+            [
+             "--q",
+             "inherit",
+             false
+            ]
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "b",
+       "id": "k8",
+       "classes": [
+        "m",
+        "o"
+       ],
+       "children": [
+        {
+         "tag": "b",
+         "classes": [
+          "n"
+         ]
+        },
+        {
+         "tag": "a",
+         "classes": []
+        },
+        {
+         "tag": "i",
+         "classes": [
+          "n",
+          "o"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": "ui",
+      "selector": "i:nth-child(3n - 1) + .m ~ b",
+      "declarations": [
+       [
+        "--q",
+        "v0",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ".m:first-child > .n~#k3, .n + .m.n .n",
+      "declarations": [
+       [
+        "--q",
+        "v1",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "b.o, a.m~#x",
+      "declarations": [
+       [
+        "--q",
+        "v2",
+        false
+       ],
+       [
+        "--q",
+        "v2",
+        false
+       ],
+       [
+        "--p",
+        "v2",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".n:nth-child(n+2)",
+      "declarations": [
+       [
+        "--q",
+        "inherit",
+        false
+       ],
+       [
+        "--q",
+        "revert-layer",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": "a:is(#k3, .m, *) ~ a :not(b.o, #x)",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "revert-layer",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": "b.o~a:first-child",
+      "declarations": [
+       [
+        "--q",
+        "v5",
+        false
+       ],
+       [
+        "--q",
+        "unset",
+        true
+       ],
+       [
+        "--p",
+        "inherit",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": "*",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--p",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "v6",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": "a:where(b.o) ~ i:nth-child(-n+2)",
+      "declarations": [
+       [
+        "--q",
+        "initial",
+        false
+       ],
+       [
+        "--p",
+        "v7",
+        false
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "s2"
+    ],
+    [
+     "v2",
+     "v2"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "v2",
+     "v2"
+    ],
+    [
+     "v2",
+     "v6"
+    ],
+    [
+     "v2",
+     "v6"
+    ],
+    [
+     "v2",
+     "v6"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "ui",
+     "top",
+     "base"
+    ],
+    "tree": {
+     "tag": "b",
+     "classes": [],
+     "style": [
+      [
+       "--q",
+       "initial",
+       false
+      ]
+     ],
+     "children": [
+      {
+       "tag": "a",
+       "classes": [],
+       "children": [
+        {
+         "tag": "b",
+         "classes": [
+          "n"
+         ],
+         "children": [
+          {
+           "tag": "b",
+           "classes": [
+            "m"
+           ]
+          },
+          {
+           "tag": "b",
+           "classes": [
+            "n",
+            "o"
+           ]
+          },
+          {
+           "tag": "i",
+           "id": "x6",
+           "classes": []
+          }
+         ]
+        },
+        {
+         "tag": "i",
+         "classes": [
+          "m",
+          "o"
+         ],
+         "children": [
+          {
+           "tag": "b",
+           "classes": [
+            "m",
+            "n"
+           ]
+          }
+         ]
+        },
+        {
+         "tag": "a",
+         "classes": [
+          "m",
+          "o"
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "i",
+       "classes": []
+      },
+      {
+       "tag": "i",
+       "classes": []
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": null,
+      "selector": "b:first-child .m:first-child",
+      "declarations": [
+       [
+        "--p",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "revert-layer",
+        false
+       ],
+       [
+        "--p",
+        "unset",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ".n:nth-child(-n+2), a:last-child",
+      "declarations": [
+       [
+        "--q",
+        "v1",
+        true
+       ],
+       [
+        "--p",
+        "v1",
+        true
+       ],
+       [
+        "--p",
+        "inherit",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ".m.n a:where(.o, b.o, b)",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "v2",
+        false
+       ],
+       [
+        "--q",
+        "initial",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ":is(.m.n, #k3, #x) b, .o :nth-child(odd)",
+      "declarations": [
+       [
+        "--p",
+        "initial",
+        false
+       ],
+       [
+        "--p",
+        "v3",
+        false
+       ],
+       [
+        "--p",
+        "v3",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "a:where(a.m, .m.n)",
+      "declarations": [
+       [
+        "--p",
+        "v4",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": "*, .m:not(i)",
+      "declarations": [
+       [
+        "--p",
+        "v5",
+        false
+       ],
+       [
+        "--q",
+        "unset",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ".o b.o",
+      "declarations": [
+       [
+        "--q",
+        "v6",
+        false
+       ],
+       [
+        "--q",
+        "v6",
+        true
+       ],
+       [
+        "--p",
+        "v6",
+        false
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "v5",
+     "q0"
+    ],
+    [
+     "v5",
+     "q0"
+    ],
+    [
+     "v1",
+     "v1"
+    ],
+    [
+     "v1",
+     "q0"
+    ],
+    [
+     "v1",
+     "v1"
+    ],
+    [
+     "v5",
+     "q0"
+    ],
+    [
+     "v5",
+     "q0"
+    ],
+    [
+     "v1",
+     "v1"
+    ],
+    [
+     "v1",
+     "q0"
+    ],
+    [
+     "v5",
+     "q0"
+    ],
+    [
+     "v5",
+     "q0"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "top",
+     "base",
+     "ui"
+    ],
+    "tree": {
+     "tag": "i",
+     "classes": [
+      "o"
+     ],
+     "children": [
+      {
+       "tag": "i",
+       "classes": [
+        "n"
+       ],
+       "children": []
+      },
+      {
+       "tag": "a",
+       "classes": [
+        "o",
+        "m"
+       ],
+       "style": [
+        [
+         "--p",
+         "s1",
+         false
+        ]
+       ],
+       "children": [
+        {
+         "tag": "a",
+         "id": "x4",
+         "classes": [],
+         "children": [
+          {
+           "tag": "a",
+           "classes": [
+            "m"
+           ],
+           "style": [
+            [
+             "--p",
+             "s2",
+             false
+            ]
+           ]
+          },
+          {
+           "tag": "i",
+           "classes": []
+          }
+         ]
+        },
+        {
+         "tag": "i",
+         "classes": [
+          "n"
+         ],
+         "children": []
+        },
+        {
+         "tag": "a",
+         "classes": [
+          "n"
+         ],
+         "style": [
+          [
+           "--p",
+           "s2",
+           false
+          ]
+         ],
+         "children": [
+          {
+           "tag": "i",
+           "id": "x9",
+           "classes": [
+            "m",
+            "n"
+           ]
+          },
+          {
+           "tag": "i",
+           "id": "k10",
+           "classes": [
+            "m",
+            "n"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "a",
+       "classes": [
+        "m",
+        "o"
+       ]
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": null,
+      "selector": "b.o",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "v0",
+        false
+       ],
+       [
+        "--p",
+        "inherit",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ".m.n~#k3, #k3 .m.n>:last-child",
+      "declarations": [
+       [
+        "--p",
+        "inherit",
+        true
+       ],
+       [
+        "--q",
+        "revert-layer",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": "b~*",
+      "declarations": [
+       [
+        "--p",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "revert-layer",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ".m:first-child",
+      "declarations": [
+       [
+        "--p",
+        "v3",
+        false
+       ],
+       [
+        "--p",
+        "v3",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ":nth-child(2)",
+      "declarations": [
+       [
+        "--q",
+        "v4",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ":not(#x) ~ a~.n:nth-child(2n+1), b:last-child",
+      "declarations": [
+       [
+        "--q",
+        "inherit",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": "b:first-child, a:first-child~.m:is(a.m, i)",
+      "declarations": [
+       [
+        "--q",
+        "inherit",
+        false
+       ],
+       [
+        "--q",
+        "revert-layer",
+        false
+       ],
+       [
+        "--p",
+        "v6",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ".n, .n:nth-child(-n+2)~:nth-child(n+2) b",
+      "declarations": [
+       [
+        "--q",
+        "v7",
+        false
+       ],
+       [
+        "--p",
+        "revert-layer",
+        false
+       ],
+       [
+        "--q",
+        "inherit",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": "i:nth-child(2) .n > .m",
+      "declarations": [
+       [
+        "--q",
+        "inherit",
+        false
+       ],
+       [
+        "--q",
+        "v8",
+        true
+       ],
+       [
+        "--p",
+        "initial",
+        false
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "s1",
+     "v4"
+    ],
+    [
+     "s1",
+     "q0"
+    ],
+    [
+     "s2",
+     "q0"
+    ],
+    [
+     "s1",
+     "v4"
+    ],
+    [
+     "s1",
+     "v4"
+    ],
+    [
+     "s2",
+     "v4"
+    ],
+    [
+     "v3",
+     "v4"
+    ],
+    [
+     "s2",
+     "v4"
+    ],
+    [
+     "p0",
+     "q0"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "ui"
+    ],
+    "tree": {
+     "tag": "a",
+     "classes": [
+      "m",
+      "n"
+     ],
+     "children": [
+      {
+       "tag": "b",
+       "classes": [],
+       "children": []
+      },
+      {
+       "tag": "i",
+       "classes": [
+        "o"
+       ],
+       "children": [
+        {
+         "tag": "i",
+         "id": "k4",
+         "classes": []
+        }
+       ]
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": "ui",
+      "selector": "a:is(#k3) > b",
+      "declarations": [
+       [
+        "--q",
+        "v0",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": "*, :not(.m.n, #k3, #k3)",
+      "declarations": [
+       [
+        "--p",
+        "initial",
+        false
+       ],
+       [
+        "--q",
+        "v1",
+        false
+       ],
+       [
+        "--p",
+        "inherit",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "#k3",
+      "declarations": [
+       [
+        "--q",
+        "inherit",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "b.o + :nth-child(-n+2)",
+      "declarations": [
+       [
+        "--q",
+        "initial",
+        false
+       ],
+       [
+        "--p",
+        "v3",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "i",
+      "declarations": [
+       [
+        "--q",
+        "inherit",
+        false
+       ],
+       [
+        "--p",
+        "v4",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": "a:where(a.m, a.m, .m), .m:not(b, #k3, .o)",
+      "declarations": [
+       [
+        "--p",
+        "v5",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ":first-child",
+      "declarations": [
+       [
+        "--q",
+        "initial",
+        false
+       ],
+       [
+        "--p",
+        "inherit",
+        false
+       ],
+       [
+        "--q",
+        "revert-layer",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".m:not(#k3)",
+      "declarations": [
+       [
+        "--q",
+        "inherit",
+        true
+       ],
+       [
+        "--q",
+        "initial",
+        false
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "v5",
+     "q0"
+    ],
+    [
+     "v5",
+     "v1"
+    ],
+    [
+     "v5",
+     "q0"
+    ],
+    [
+     "v5",
+     "q0"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "top"
+    ],
+    "tree": {
+     "tag": "a",
+     "classes": [
+      "n",
+      "m"
+     ],
+     "children": [
+      {
+       "tag": "b",
+       "id": "x",
+       "classes": [],
+       "style": [
+        [
+         "--p",
+         "inherit",
+         true
+        ]
+       ],
+       "children": [
+        {
+         "tag": "i",
+         "classes": [
+          "n"
+         ],
+         "style": [
+          [
+           "--p",
+           "initial",
+           false
+          ]
+         ],
+         "children": []
+        },
+        {
+         "tag": "a",
+         "classes": [],
+         "children": [
+          {
+           "tag": "i",
+           "classes": [],
+           "style": [
+            [
+             "--q",
+             "unset",
+             true
+            ]
+           ]
+          },
+          {
+           "tag": "i",
+           "id": "k6",
+           "classes": [
+            "n",
+            "o"
+           ]
+          },
+          {
+           "tag": "i",
+           "id": "k7",
+           "classes": [
+            "m"
+           ],
+           "style": [
+            [
+             "--q",
+             "inherit",
+             false
+            ]
+           ]
+          }
+         ]
+        },
+        {
+         "tag": "b",
+         "classes": [
+          "m",
+          "n"
+         ],
+         "children": [
+          {
+           "tag": "b",
+           "id": "k9",
+           "classes": [
+            "m"
+           ]
+          },
+          {
+           "tag": "a",
+           "classes": []
+          },
+          {
+           "tag": "a",
+           "id": "z11",
+           "classes": [
+            "m"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "a",
+       "classes": [
+        "n",
+        "m"
+       ]
+      },
+      {
+       "tag": "a",
+       "classes": [
+        "o"
+       ]
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": null,
+      "selector": "*>*",
+      "declarations": [
+       [
+        "--q",
+        "v0",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ":nth-child(even), a:is(.m.n, b.o, .o) > .m:not(.n, .o)",
+      "declarations": [
+       [
+        "--q",
+        "v1",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ":is(*, *, #k3), :where(i, i)~.m",
+      "declarations": [
+       [
+        "--p",
+        "inherit",
+        true
+       ],
+       [
+        "--p",
+        "inherit",
+        true
+       ],
+       [
+        "--q",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "b:first-child",
+      "declarations": [
+       [
+        "--p",
+        "inherit",
+        true
+       ],
+       [
+        "--p",
+        "revert-layer",
+        false
+       ],
+       [
+        "--p",
+        "v3",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ":is(#x, *) .m:where(#x)",
+      "declarations": [
+       [
+        "--p",
+        "initial",
+        false
+       ],
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "v4",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": "a:is(*) b.o .m",
+      "declarations": [
+       [
+        "--q",
+        "revert-layer",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ".n, .m + i + a",
+      "declarations": [
+       [
+        "--p",
+        "initial",
+        false
+       ],
+       [
+        "--q",
+        "v6",
+        false
+       ],
+       [
+        "--q",
+        "v6",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".m:first-child>i",
+      "declarations": [
+       [
+        "--p",
+        "initial",
+        true
+       ],
+       [
+        "--p",
+        "unset",
+        true
+       ],
+       [
+        "--p",
+        "v7",
+        false
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "v0"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "v0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "v0"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "v0"
+    ],
+    [
+     "p0",
+     "v0"
+    ],
+    [
+     "p0",
+     "v0"
+    ],
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "v0"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "ui",
+     "base"
+    ],
+    "tree": {
+     "tag": "b",
+     "id": "x1",
+     "classes": [
+      "n",
+      "o"
+     ],
+     "children": [
+      {
+       "tag": "a",
+       "id": "y2",
+       "classes": [],
+       "children": [
+        {
+         "tag": "i",
+         "id": "z3",
+         "classes": [
+          "n",
+          "m"
+         ],
+         "children": [
+          {
+           "tag": "a",
+           "classes": []
+          },
+          {
+           "tag": "b",
+           "classes": [
+            "n",
+            "o"
+           ]
+          }
+         ]
+        },
+        {
+         "tag": "a",
+         "classes": [
+          "m",
+          "n"
+         ],
+         "style": [
+          [
+           "--p",
+           "unset",
+           false
+          ]
+         ],
+         "children": [
+          {
+           "tag": "b",
+           "classes": [
+            "m"
+           ],
+           "style": [
+            [
+             "--q",
+             "inherit",
+             false
+            ]
+           ]
+          }
+         ]
+        },
+        {
+         "tag": "i",
+         "classes": [
+          "o"
+         ],
+         "style": [
+          [
+           "--p",
+           "s2",
+           false
+          ]
+         ],
+         "children": [
+          {
+           "tag": "a",
+           "classes": [
+            "o",
+            "n"
+           ]
+          },
+          {
+           "tag": "i",
+           "classes": [
+            "n"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "a",
+       "classes": [],
+       "style": [
+        [
+         "--p",
+         "inherit",
+         false
+        ]
+       ]
+      },
+      {
+       "tag": "i",
+       "id": "k12",
+       "classes": []
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": "ui",
+      "selector": ".m.n > .m:is(b, *, b) + a:first-child",
+      "declarations": [
+       [
+        "--q",
+        "v0",
+        false
+       ],
+       [
+        "--p",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ":nth-child(n+2), a",
+      "declarations": [
+       [
+        "--p",
+        "revert-layer",
+        false
+       ],
+       [
+        "--p",
+        "initial",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": "a > .o",
+      "declarations": [
+       [
+        "--p",
+        "v2",
+        false
+       ],
+       [
+        "--p",
+        "inherit",
+        true
+       ],
+       [
+        "--q",
+        "v2",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "a ~ b.o",
+      "declarations": [
+       [
+        "--p",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ".m.n~i, :not(b, .o, i)",
+      "declarations": [
+       [
+        "--p",
+        "inherit",
+        false
+       ],
+       [
+        "--q",
+        "revert-layer",
+        false
+       ],
+       [
+        "--p",
+        "v4",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ".n:nth-child(2n+1) + b.o + .n:nth-child(2n+1), .o + .m",
+      "declarations": [
+       [
+        "--q",
+        "v5",
+        false
+       ],
+       [
+        "--q",
+        "v5",
+        true
+       ],
+       [
+        "--p",
+        "v5",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ".n:nth-child(-n+2)",
+      "declarations": [
+       [
+        "--p",
+        "v6",
+        true
+       ],
+       [
+        "--p",
+        "unset",
+        false
+       ],
+       [
+        "--p",
+        "v6",
+        true
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "v4",
+     "q0"
+    ],
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "v4",
+     "q0"
+    ],
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "v4",
+     "v2"
+    ],
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "ui",
+     "top"
+    ],
+    "tree": {
+     "tag": "b",
+     "classes": [
+      "n",
+      "m"
+     ],
+     "children": [
+      {
+       "tag": "b",
+       "classes": [
+        "m"
+       ],
+       "children": [
+        {
+         "tag": "a",
+         "id": "k3",
+         "classes": []
+        },
+        {
+         "tag": "b",
+         "classes": [
+          "o"
+         ],
+         "style": [
+          [
+           "--q",
+           "unset",
+           false
+          ]
+         ]
+        },
+        {
+         "tag": "i",
+         "classes": [
+          "m",
+          "n"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": "top",
+      "selector": ".o .n",
+      "declarations": [
+       [
+        "--q",
+        "inherit",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ":not(.m.n, b.o) i, a:is(.n, .o, .m.n) b:last-child",
+      "declarations": [
+       [
+        "--p",
+        "v1",
+        false
+       ],
+       [
+        "--p",
+        "v1",
+        false
+       ],
+       [
+        "--q",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ".m:where(a) > .m.n i",
+      "declarations": [
+       [
+        "--q",
+        "revert-layer",
+        false
+       ],
+       [
+        "--q",
+        "v2",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ".m:where(b.o, #k3) ~ :is(.o, .m)",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".m:where(b.o, *)>b:last-child",
+      "declarations": [
+       [
+        "--q",
+        "v4",
+        true
+       ],
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "v4",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ".n > .m:first-child ~ i, a:not(.n, .m, .m.n) > i:nth-child(2n+1)",
+      "declarations": [
+       [
+        "--q",
+        "initial",
+        true
+       ],
+       [
+        "--q",
+        "v5",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "a ~ :where(a.m, *, i), .m:not(a, a.m, a.m)",
+      "declarations": [
+       [
+        "--q",
+        "v6",
+        false
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "p0",
+     "v6"
+    ],
+    [
+     "p0",
+     "v4"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "v1",
+     "v6"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "base",
+     "ui",
+     "top"
+    ],
+    "tree": {
+     "tag": "a",
+     "classes": [],
+     "children": [
+      {
+       "tag": "a",
+       "classes": [],
+       "children": [
+        {
+         "tag": "b",
+         "classes": [
+          "m",
+          "o"
+         ],
+         "style": [
+          [
+           "--q",
+           "initial",
+           true
+          ]
+         ],
+         "children": [
+          {
+           "tag": "i",
+           "classes": [
+            "n"
+           ]
+          },
+          {
+           "tag": "i",
+           "classes": [
+            "n"
+           ]
+          },
+          {
+           "tag": "i",
+           "classes": [
+            "n"
+           ]
+          }
+         ]
+        },
+        {
+         "tag": "a",
+         "id": "k7",
+         "classes": [
+          "n"
+         ],
+         "style": [
+          [
+           "--p",
+           "s1",
+           false
+          ]
+         ],
+         "children": [
+          {
+           "tag": "b",
+           "classes": []
+          },
+          {
+           "tag": "b",
+           "classes": [
+            "n"
+           ]
+          },
+          {
+           "tag": "b",
+           "id": "k10",
+           "classes": [
+            "n",
+            "o"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "a",
+       "classes": [
+        "o",
+        "n"
+       ]
+      },
+      {
+       "tag": "b",
+       "classes": [
+        "m"
+       ],
+       "style": [
+        [
+         "--p",
+         "inherit",
+         false
+        ]
+       ]
+      },
+      {
+       "tag": "i",
+       "id": "k13",
+       "classes": []
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": "ui",
+      "selector": ".m:where(a.m, #k3, .m)",
+      "declarations": [
+       [
+        "--q",
+        "v0",
+        false
+       ],
+       [
+        "--q",
+        "revert-layer",
+        false
+       ],
+       [
+        "--p",
+        "inherit",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ".n:nth-child(2n+1)~.m, a:not(.m.n, .m) + .m:where(a.m, *, .o)",
+      "declarations": [
+       [
+        "--q",
+        "inherit",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "b + :nth-child(odd) + *",
+      "declarations": [
+       [
+        "--p",
+        "v2",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ":where(a, b, b.o)",
+      "declarations": [
+       [
+        "--p",
+        "v3",
+        true
+       ],
+       [
+        "--q",
+        "v3",
+        false
+       ],
+       [
+        "--p",
+        "v3",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".n, .m:first-child",
+      "declarations": [
+       [
+        "--p",
+        "v4",
+        false
+       ],
+       [
+        "--q",
+        "revert-layer",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".m.n",
+      "declarations": [
+       [
+        "--p",
+        "revert-layer",
+        false
+       ],
+       [
+        "--q",
+        "v5",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": "b>:not(a.m, a.m, #k3) > .m:is(a, i), b ~ :is(.n, i, #k3) ~ b",
+      "declarations": [
+       [
+        "--q",
+        "v6",
+        false
+       ],
+       [
+        "--p",
+        "v6",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ":first-child, #k3",
+      "declarations": [
+       [
+        "--q",
+        "v7",
+        false
+       ],
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--p",
+        "v7",
+        false
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "v3",
+     "q0"
+    ],
+    [
+     "v3",
+     "q0"
+    ],
+    [
+     "v3",
+     "q0"
+    ],
+    [
+     "v4",
+     "q0"
+    ],
+    [
+     "v4",
+     "q0"
+    ],
+    [
+     "v4",
+     "q0"
+    ],
+    [
+     "v3",
+     "v3"
+    ],
+    [
+     "v3",
+     "q0"
+    ],
+    [
+     "v3",
+     "v3"
+    ],
+    [
+     "v6",
+     "v6"
+    ],
+    [
+     "v3",
+     "v3"
+    ],
+    [
+     "v3",
+     "q0"
+    ],
+    [
+     "v3",
+     "q0"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "top"
+    ],
+    "tree": {
+     "tag": "a",
+     "id": "k1",
+     "classes": [
+      "o"
+     ],
+     "children": [
+      {
+       "tag": "i",
+       "id": "x2",
+       "classes": [
+        "n"
+       ],
+       "children": []
+      },
+      {
+       "tag": "i",
+       "id": "k3",
+       "classes": [
+        "o"
+       ],
+       "children": [
+        {
+         "tag": "b",
+         "id": "z4",
+         "classes": [
+          "m",
+          "n"
+         ],
+         "style": [
+          [
+           "--p",
+           "inherit",
+           false
+          ]
+         ],
+         "children": [
+          {
+           "tag": "a",
+           "classes": [
+            "o"
+           ]
+          },
+          {
+           "tag": "b",
+           "classes": [
+            "n"
+           ],
+           "style": [
+            [
+             "--p",
+             "s1",
+             false
+            ]
+           ]
+          }
+         ]
+        },
+        {
+         "tag": "b",
+         "id": "k7",
+         "classes": [
+          "m"
+         ],
+         "children": [
+          {
+           "tag": "a",
+           "classes": [
+            "m"
+           ],
+           "style": [
+            [
+             "--q",
+             "s1",
+             false
+            ]
+           ]
+          },
+          {
+           "tag": "a",
+           "classes": [
+            "n"
+           ],
+           "style": [
+            [
+             "--q",
+             "inherit",
+             true
+            ]
+           ]
+          },
+          {
+           "tag": "i",
+           "id": "z10",
+           "classes": []
+          }
+         ]
+        },
+        {
+         "tag": "b",
+         "classes": []
+        }
+       ]
+      },
+      {
+       "tag": "i",
+       "classes": [
+        "o",
+        "m"
+       ]
+      },
+      {
+       "tag": "i",
+       "id": "k13",
+       "classes": [
+        "o",
+        "n"
+       ]
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": "top",
+      "selector": ":not(#k3, a) ~ i:nth-child(n+2) + .m",
+      "declarations": [
+       [
+        "--p",
+        "v0",
+        true
+       ],
+       [
+        "--p",
+        "initial",
+        false
+       ],
+       [
+        "--q",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ":first-child, .m",
+      "declarations": [
+       [
+        "--p",
+        "v1",
+        true
+       ],
+       [
+        "--p",
+        "v1",
+        false
+       ],
+       [
+        "--p",
+        "v1",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ":where(b.o, b, i)>a:where(b.o, *, a.m)",
+      "declarations": [
+       [
+        "--p",
+        "initial",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ".n:nth-child(2), :first-child>.m.n",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        true
+       ],
+       [
+        "--p",
+        "revert-layer",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".n:nth-child(-n+2) *",
+      "declarations": [
+       [
+        "--q",
+        "initial",
+        false
+       ],
+       [
+        "--q",
+        "inherit",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ".m.n ~ b.o",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "*",
+      "declarations": [
+       [
+        "--p",
+        "v6",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "i:nth-child(-n+2) .m:not(.n), i",
+      "declarations": [
+       [
+        "--q",
+        "initial",
+        false
+       ],
+       [
+        "--p",
+        "v7",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ":nth-child(n+2) > .o",
+      "declarations": [
+       [
+        "--q",
+        "inherit",
+        true
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "v1",
+     "q0"
+    ],
+    [
+     "v1",
+     "q0"
+    ],
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "v1",
+     "q0"
+    ],
+    [
+     "v1",
+     "q0"
+    ],
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "v1",
+     "q0"
+    ],
+    [
+     "v1",
+     "s1"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "v0",
+     "q0"
+    ],
+    [
+     "v6",
+     "q0"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "base",
+     "top",
+     "ui"
+    ],
+    "tree": {
+     "tag": "a",
+     "id": "k1",
+     "classes": [
+      "o"
+     ],
+     "children": [
+      {
+       "tag": "a",
+       "classes": [],
+       "children": [
+        {
+         "tag": "i",
+         "classes": [],
+         "children": [
+          {
+           "tag": "i",
+           "classes": [],
+           "style": [
+            [
+             "--q",
+             "inherit",
+             false
+            ]
+           ]
+          }
+         ]
+        },
+        {
+         "tag": "i",
+         "classes": [
+          "m",
+          "o"
+         ],
+         "style": [
+          [
+           "--q",
+           "s1",
+           false
+          ]
+         ],
+         "children": [
+          {
+           "tag": "i",
+           "classes": []
+          },
+          {
+           "tag": "a",
+           "id": "y7",
+           "classes": [
+            "m",
+            "o"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "b",
+       "id": "k8",
+       "classes": [
+        "o",
+        "m"
+       ],
+       "children": [
+        {
+         "tag": "i",
+         "classes": [
+          "m"
+         ],
+         "style": [
+          [
+           "--q",
+           "s2",
+           false
+          ]
+         ]
+        },
+        {
+         "tag": "a",
+         "id": "k10",
+         "classes": [],
+         "style": [
+          [
+           "--q",
+           "inherit",
+           false
+          ]
+         ]
+        },
+        {
+         "tag": "b",
+         "classes": [
+          "m",
+          "o"
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "i",
+       "id": "k12",
+       "classes": [
+        "n",
+        "m"
+       ]
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": null,
+      "selector": "a:where(a, .o)",
+      "declarations": [
+       [
+        "--q",
+        "v0",
+        false
+       ],
+       [
+        "--p",
+        "v0",
+        true
+       ],
+       [
+        "--p",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": "i:nth-child(-n+2) + :not(b.o, a.m, #x)",
+      "declarations": [
+       [
+        "--p",
+        "v1",
+        false
+       ],
+       [
+        "--q",
+        "v1",
+        false
+       ],
+       [
+        "--q",
+        "initial",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "i + i:nth-child(3n - 1)",
+      "declarations": [
+       [
+        "--q",
+        "inherit",
+        false
+       ],
+       [
+        "--q",
+        "v2",
+        false
+       ],
+       [
+        "--q",
+        "inherit",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ".o",
+      "declarations": [
+       [
+        "--q",
+        "v3",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "a>#k3 > #x",
+      "declarations": [
+       [
+        "--q",
+        "v4",
+        false
+       ],
+       [
+        "--q",
+        "initial",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".m:where(*), .o>b>.m:where(b.o, a)",
+      "declarations": [
+       [
+        "--q",
+        "v5",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "a",
+      "declarations": [
+       [
+        "--p",
+        "v6",
+        true
+       ],
+       [
+        "--q",
+        "v6",
+        false
+       ],
+       [
+        "--p",
+        "inherit",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "#x, #x",
+      "declarations": [
+       [
+        "--p",
+        "revert-layer",
+        false
+       ],
+       [
+        "--q",
+        "v7",
+        false
+       ],
+       [
+        "--p",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": "a:last-child, :where(i, a.m, #k3) > .m.n",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "v8",
+        false
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "v6",
+     "v3"
+    ],
+    [
+     "v6",
+     "v6"
+    ],
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "v6",
+     "q0"
+    ],
+    [
+     "v1",
+     "v3"
+    ],
+    [
+     "v1",
+     "q0"
+    ],
+    [
+     "v6",
+     "v3"
+    ],
+    [
+     "v6",
+     "v3"
+    ],
+    [
+     "v6",
+     "v5"
+    ],
+    [
+     "v6",
+     "v3"
+    ],
+    [
+     "v6",
+     "v3"
+    ],
+    [
+     "v6",
+     "v5"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "ui",
+     "top"
+    ],
+    "tree": {
+     "tag": "b",
+     "classes": [],
+     "style": [
+      [
+       "--q",
+       "s1",
+       true
+      ]
+     ],
+     "children": [
+      {
+       "tag": "i",
+       "classes": [],
+       "children": [
+        {
+         "tag": "a",
+         "id": "k3",
+         "classes": [
+          "m",
+          "n"
+         ],
+         "style": [
+          [
+           "--p",
+           "initial",
+           false
+          ]
+         ],
+         "children": [
+          {
+           "tag": "i",
+           "id": "k4",
+           "classes": [
+            "o"
+           ],
+           "style": [
+            [
+             "--p",
+             "unset",
+             false
+            ]
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "b",
+       "classes": [
+        "o"
+       ],
+       "children": [
+        {
+         "tag": "i",
+         "classes": [
+          "m",
+          "n"
+         ],
+         "style": [
+          [
+           "--q",
+           "initial",
+           false
+          ]
+         ],
+         "children": [
+          {
+           "tag": "b",
+           "classes": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "a",
+       "id": "x8",
+       "classes": [
+        "n"
+       ],
+       "style": [
+        [
+         "--p",
+         "s1",
+         false
+        ]
+       ],
+       "children": [
+        {
+         "tag": "i",
+         "id": "k9",
+         "classes": [
+          "m",
+          "o"
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "b",
+       "classes": []
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": "ui",
+      "selector": ".o",
+      "declarations": [
+       [
+        "--p",
+        "inherit",
+        true
+       ],
+       [
+        "--q",
+        "v0",
+        true
+       ],
+       [
+        "--p",
+        "v0",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ".m",
+      "declarations": [
+       [
+        "--p",
+        "initial",
+        false
+       ],
+       [
+        "--q",
+        "v1",
+        true
+       ],
+       [
+        "--q",
+        "inherit",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ":nth-child(-n+2)",
+      "declarations": [
+       [
+        "--p",
+        "initial",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": "a:is(.o, b) ~ .m.n",
+      "declarations": [
+       [
+        "--q",
+        "v3",
+        false
+       ],
+       [
+        "--p",
+        "v3",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": "#x ~ a~i:nth-child(odd)",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".n:nth-child(2n+1)",
+      "declarations": [
+       [
+        "--p",
+        "inherit",
+        true
+       ],
+       [
+        "--q",
+        "v5",
+        false
+       ],
+       [
+        "--p",
+        "inherit",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "*, .n ~ .m:is(a.m)",
+      "declarations": [
+       [
+        "--q",
+        "v6",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ":nth-child(odd)",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--p",
+        "v7",
+        false
+       ],
+       [
+        "--q",
+        "v7",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".m:last-child",
+      "declarations": [
+       [
+        "--q",
+        "revert-layer",
+        false
+       ],
+       [
+        "--p",
+        "inherit",
+        false
+       ],
+       [
+        "--p",
+        "unset",
+        false
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "v7",
+     "s1"
+    ],
+    [
+     "v7",
+     "v6"
+    ],
+    [
+     "v7",
+     "v6"
+    ],
+    [
+     "v7",
+     "v0"
+    ],
+    [
+     "v7",
+     "v0"
+    ],
+    [
+     "v7",
+     "v0"
+    ],
+    [
+     "v7",
+     "v6"
+    ],
+    [
+     "v7",
+     "v6"
+    ],
+    [
+     "v7",
+     "v6"
+    ],
+    [
+     "v7",
+     "v6"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "ui",
+     "top"
+    ],
+    "tree": {
+     "tag": "a",
+     "classes": [
+      "m",
+      "o"
+     ],
+     "children": [
+      {
+       "tag": "i",
+       "classes": [
+        "o"
+       ],
+       "style": [
+        [
+         "--q",
+         "s2",
+         false
+        ]
+       ],
+       "children": [
+        {
+         "tag": "b",
+         "classes": [
+          "m"
+         ],
+         "style": [
+          [
+           "--q",
+           "s2",
+           false
+          ]
+         ],
+         "children": []
+        },
+        {
+         "tag": "b",
+         "id": "y4",
+         "classes": [
+          "o",
+          "m"
+         ],
+         "children": []
+        },
+        {
+         "tag": "i",
+         "classes": [
+          "o",
+          "n"
+         ],
+         "style": [
+          [
+           "--q",
+           "unset",
+           true
+          ]
+         ],
+         "children": [
+          {
+           "tag": "i",
+           "classes": [
+            "o"
+           ]
+          },
+          {
+           "tag": "i",
+           "classes": [
+            "o",
+            "n"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "a",
+       "classes": [
+        "n",
+        "m"
+       ],
+       "style": [
+        [
+         "--p",
+         "s2",
+         false
+        ]
+       ],
+       "children": [
+        {
+         "tag": "b",
+         "classes": []
+        },
+        {
+         "tag": "b",
+         "classes": []
+        }
+       ]
+      },
+      {
+       "tag": "b",
+       "classes": []
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": null,
+      "selector": "a:where(#x, a.m)",
+      "declarations": [
+       [
+        "--p",
+        "v0",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "* ~ a",
+      "declarations": [
+       [
+        "--p",
+        "initial",
+        false
+       ],
+       [
+        "--p",
+        "v1",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".m:first-child",
+      "declarations": [
+       [
+        "--p",
+        "v2",
+        false
+       ],
+       [
+        "--q",
+        "v2",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": "#k3 ~ :nth-child(2n+1) + :is(.n, b.o)",
+      "declarations": [
+       [
+        "--q",
+        "v3",
+        false
+       ],
+       [
+        "--q",
+        "initial",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": ".m>.m:is(.m, i, b)",
+      "declarations": [
+       [
+        "--q",
+        "v4",
+        false
+       ],
+       [
+        "--q",
+        "v4",
+        false
+       ],
+       [
+        "--q",
+        "v4",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": "a:where(#x, .o, a)",
+      "declarations": [
+       [
+        "--q",
+        "v5",
+        true
+       ],
+       [
+        "--p",
+        "inherit",
+        true
+       ],
+       [
+        "--q",
+        "v5",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "ui",
+      "selector": "a:is(a)~a:not(b.o, a, a.m) a:not(.m, a.m, b.o)",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        true
+       ],
+       [
+        "--q",
+        "inherit",
+        true
+       ],
+       [
+        "--q",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": ":is(.m.n), i .n",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--p",
+        "unset",
+        true
+       ],
+       [
+        "--p",
+        "initial",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "top",
+      "selector": "a.m .n:nth-child(2), :is(b, .n, *)",
+      "declarations": [
+       [
+        "--p",
+        "initial",
+        true
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "p0",
+     "v5"
+    ],
+    [
+     "p0",
+     "s2"
+    ],
+    [
+     "p0",
+     "s2"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "v4"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ]
+   ]
+  },
+  {
+   "input": {
+    "layers": [
+     "base"
+    ],
+    "tree": {
+     "tag": "b",
+     "classes": [],
+     "style": [
+      [
+       "--q",
+       "unset",
+       false
+      ]
+     ],
+     "children": [
+      {
+       "tag": "b",
+       "classes": [],
+       "children": [
+        {
+         "tag": "b",
+         "classes": [
+          "n"
+         ],
+         "children": [
+          {
+           "tag": "a",
+           "classes": [
+            "n"
+           ]
+          }
+         ]
+        },
+        {
+         "tag": "b",
+         "classes": [],
+         "children": [
+          {
+           "tag": "i",
+           "id": "x6",
+           "classes": [
+            "o",
+            "n"
+           ],
+           "style": [
+            [
+             "--p",
+             "s1",
+             true
+            ]
+           ]
+          },
+          {
+           "tag": "i",
+           "classes": []
+          }
+         ]
+        },
+        {
+         "tag": "i",
+         "classes": [
+          "m",
+          "n"
+         ],
+         "children": [
+          {
+           "tag": "b",
+           "classes": [
+            "o"
+           ],
+           "style": [
+            [
+             "--p",
+             "s2",
+             false
+            ]
+           ]
+          },
+          {
+           "tag": "a",
+           "id": "k10",
+           "classes": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "a",
+       "id": "k11",
+       "classes": [
+        "o"
+       ]
+      },
+      {
+       "tag": "b",
+       "classes": [
+        "n",
+        "o"
+       ],
+       "style": [
+        [
+         "--q",
+         "s2",
+         false
+        ]
+       ]
+      },
+      {
+       "tag": "b",
+       "classes": [
+        "n"
+       ],
+       "style": [
+        [
+         "--q",
+         "s1",
+         true
+        ]
+       ]
+      }
+     ]
+    },
+    "rules": [
+     {
+      "layer": null,
+      "selector": "#k3 ~ a:is(.n, #x), a:is(a.m, .m)",
+      "declarations": [
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--q",
+        "v0",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": "i>.o, a:is(a.m, #k3)",
+      "declarations": [
+       [
+        "--q",
+        "v1",
+        false
+       ],
+       [
+        "--q",
+        "initial",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ":is(.o, b, .m.n) b, .n:nth-child(n+2)",
+      "declarations": [
+       [
+        "--p",
+        "v2",
+        false
+       ],
+       [
+        "--p",
+        "v2",
+        false
+       ],
+       [
+        "--p",
+        "unset",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": "b.o",
+      "declarations": [
+       [
+        "--p",
+        "initial",
+        false
+       ],
+       [
+        "--q",
+        "inherit",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".o > :is(#k3, *)>.m",
+      "declarations": [
+       [
+        "--q",
+        "v4",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": "a.m i, a:not(.m, b) a:first-child",
+      "declarations": [
+       [
+        "--q",
+        "v5",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ".m:first-child, .m.n>b.o",
+      "declarations": [
+       [
+        "--q",
+        "v6",
+        true
+       ],
+       [
+        "--q",
+        "v6",
+        false
+       ]
+      ]
+     },
+     {
+      "layer": "base",
+      "selector": ".m.n ~ :where(.m, a) > i:nth-child(2)",
+      "declarations": [
+       [
+        "--q",
+        "revert-layer",
+        false
+       ],
+       [
+        "--p",
+        "initial",
+        true
+       ]
+      ]
+     },
+     {
+      "layer": null,
+      "selector": ".n",
+      "declarations": [
+       [
+        "--p",
+        "initial",
+        false
+       ],
+       [
+        "--q",
+        "unset",
+        false
+       ],
+       [
+        "--p",
+        "unset",
+        true
+       ]
+      ]
+     }
+    ]
+   },
+   "expected": [
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "s1",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "s2",
+     "v6"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "q0"
+    ],
+    [
+     "p0",
+     "s1"
+    ]
+   ]
+  }
+ ]
+}

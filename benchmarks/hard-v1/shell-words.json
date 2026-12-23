@@ -1,0 +1,454 @@
+{
+ "id": "shell-words",
+ "track": "repo",
+ "family": "shell-word-expansion",
+ "author": "@aryan0078",
+ "license": "Apache-2.0",
+ "origin": "Original brief, reference and cases written for this suite with help from Claude Opus 5.6. Expected values were cross-checked with an independent implementation.",
+ "prompt": "Expand one POSIX shell command line into its final arguments. There is no filename globbing, tilde, arithmetic or command substitution.\n\ndata = {\"vars\": {name: value}, \"args\": [positional parameters], \"text\": line}. IFS is space, tab and newline. Return the list of fields. The line is always well formed.\n\nQuoting: single quotes keep everything literally. Outside quotes a backslash makes the next character literal. Inside double quotes a backslash does so only before $ ` \" and backslash, otherwise it is an ordinary character. Inside the word of ${...} within double quotes, a backslash also escapes \"}\", and a single quote is an ordinary character. Quotes themselves are removed.\n\nParameters: $name takes the longest name. $1 to $9 are positional, $# is the count of positional parameters, and $@ and $* are all of them. A \"$\" followed by anything else is literal. An unset parameter expands to nothing. In braces, with p a name or positional number:\n- ${p} and ${#p}: the value, and its length (0 if unset).\n- ${p:-word} and ${p-word}: word if p is unset, or with the colon also if it is empty; otherwise the value.\n- ${p:+word} and ${p+word}: nothing in the cases where the form above would use word; otherwise word.\n- ${p#pat} and ${p##pat}: remove the shortest or longest prefix matching pat. ${p%pat} and ${p%%pat} do the same for a suffix. pat is plain text up to the next \"}\", where \"*\" matches any run of characters including \"/\", \"?\" matches one character and the rest is literal. No match leaves the value unchanged.\nword is expanded by all these rules, may contain nested ${...}, and its own quotes count.\n\nSplitting: unquoted spaces, tabs and newlines separate fields, both in the line and in the unquoted results of expansions, including the literal text of an unquoted word. Nothing that came from quotes or was escaped is split. A field that has no characters is dropped unless it contained quotes, so \"\" and \"$unset\" each give one empty field.\n\n$@ and $* unquoted: each positional parameter is split separately, and separate parameters never join. \"$*\" joins all with one space. \"$@\" gives one field per parameter, even empty ones; text next to it inside or outside the quotes joins the first and last fields. With no parameters, a quoted string that is exactly \"$@\" contributes nothing, not even an empty field.\n\nExample input: {\"vars\": {\"path\": \"x.tar.gz\", \"w\": \" a  b \", \"v\": \"\", \"n_1\": \"\\tz\"}, \"args\": [\"a b\"], \"text\": \"$n_1\\\"${w:+$v$1}\\\" ${1}a a${n_1-} ${v% *}\"}\nExample output: [\"za b\", \"a\", \"ba\", \"a\", \"z\"]",
+ "reference": "import re\n\ndef solve(data):\n    env, args, text = data[\"vars\"], data[\"args\"], data[\"text\"]\n\n    def value(name):\n        if name == \"#\":\n            return str(len(args))\n        if name.isdigit():\n            n = int(name)\n            return args[n - 1] if 1 <= n <= len(args) else None\n        return env.get(name)\n\n    def chars(s, quoted):\n        return [(\"lit\" if quoted else \"cut\", c) for c in s]\n\n    def many(star, quoted):\n        if quoted and star:\n            return chars(\" \".join(args), True)\n        out = []\n        for i, a in enumerate(args):\n            if i:\n                out.append((\"break\", \"\"))\n            if quoted:\n                out.append((\"mark\", \"\"))\n            out += chars(a, quoted)\n        return out\n\n    def trim(s, op, pattern):\n        regex = \"\".join(\".*\" if c == \"*\" else \".\" if c == \"?\" else re.escape(c) for c in pattern)\n        spots = range(len(s) + 1)\n        if op[0] == \"#\":\n            hits = [i for i in spots if re.fullmatch(regex, s[:i], re.S)]\n            return s if not hits else s[max(hits) if len(op) == 2 else min(hits):]\n        hits = [i for i in spots if re.fullmatch(regex, s[i:], re.S)]\n        return s if not hits else s[:min(hits) if len(op) == 2 else max(hits)]\n\n    def dollar(i, quoted):\n        rest = text[i + 1:]\n        if rest[:1] in (\"@\", \"*\"):\n            return many(rest[0] == \"*\", quoted), i + 2\n        m = re.match(r\"[A-Za-z_]\\w*|[0-9#]\", rest)\n        if m:\n            return chars(value(m[0]) or \"\", quoted), i + 1 + m.end()\n        if rest[:1] != \"{\":\n            return [(\"lit\", \"$\")], i + 1\n        m = re.match(r\"\\{#([A-Za-z_]\\w*|\\d+)\\}\", rest)\n        if m:\n            return chars(str(len(value(m[1]) or \"\")), quoted), i + 1 + m.end()\n        m = re.match(r\"\\{([A-Za-z_]\\w*|\\d+)(:-|:\\+|-|\\+|##|#|%%|%|(?=\\}))\", rest)\n        name, op = m[1], m[2]\n        start = i + 1 + m.end()\n        current = value(name)\n        if op == \"\":\n            return chars(current or \"\", quoted), start + 1\n        if op[0] in \"#%\":\n            end = text.index(\"}\", start)\n            return chars(trim(current or \"\", op, text[start:end]), quoted), end + 1\n        word, end = parse(start, quoted, \"}\", True)\n        empty = current is None or (op[0] == \":\" and current == \"\")\n        if op[-1] == \"-\":\n            return (word if empty else chars(current, quoted)), end + 1\n        return ([] if empty else word), end + 1\n\n    def parse(i, quoted, stop, nested):\n        out = []\n        while i < len(text) and text[i] != stop:\n            c = text[i]\n            if c == \"$\":\n                items, i = dollar(i, quoted)\n                out += items\n            elif c == \"\\\\\":\n                following = text[i + 1]\n                if quoted and following not in '$`\"\\\\' and not (nested and following == \"}\"):\n                    out.append((\"lit\", \"\\\\\"))\n                    i += 1\n                else:\n                    out.append((\"lit\", following))\n                    i += 2\n            elif c == \"'\" and not quoted:\n                end = text.index(\"'\", i + 1)\n                out.append((\"mark\", \"\"))\n                out += chars(text[i + 1:end], True)\n                i = end + 1\n            elif c == '\"' and not quoted:\n                inner, end = parse(i + 1, True, '\"', False)\n                if text[i + 1:end] != \"$@\" or args:\n                    out.append((\"mark\", \"\"))\n                out += inner\n                i = end + 1\n            else:\n                out.append((\"lit\" if quoted else \"cut\", c))\n                i += 1\n        return out, i\n\n    fields, current = [], None\n    for kind, c in parse(0, False, None, False)[0] + [(\"break\", \"\")]:\n        if kind == \"break\" or (kind == \"cut\" and c in \" \\t\\n\"):\n            if current is not None:\n                fields.append(current)\n            current = None\n        else:\n            current = (current or \"\") + c\n    return fields\n",
+ "cases": [
+  {
+   "input": {
+    "vars": {
+     "w": "\tz",
+     "n_1": "a b",
+     "v": " a  b "
+    },
+    "args": [],
+    "text": "${#w}bc$@ ${2%*.}${n_1+ $2\"$@\"}"
+   },
+   "expected": [
+    "2bc"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "n_1": "src/lib/m.py",
+     "path": "a b"
+    },
+    "args": [
+     "\tz"
+    ],
+    "text": "$v${path:+${w%*b}}\"\\\"\" ${n_1##*/}${1} bc${w:-}\"$@${1%% *}\" \"x\"${n_1##/*}${2:+-}"
+   },
+   "expected": [
+    "\"",
+    "m.py",
+    "z",
+    "bc\tz\tz",
+    "xsrc/lib/m.py"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "path": "x.tar.gz",
+     "v": " a  b ",
+     "w": " a  b ",
+     "n_1": " a  b "
+    },
+    "args": [
+     "x.tar.gz",
+     "\tz",
+     "\tz"
+    ],
+    "text": "bcx${2-${#path} } ${w}\"$@\"${1} \"$@\"${2%%.*} ${1:-\\}${v:-}${1-bc${n_1##*b}\"kk\"}}x${w-$path${1}\\ }"
+   },
+   "expected": [
+    "bcx",
+    "z",
+    "a",
+    "b",
+    "x.tar.gz",
+    "\tz",
+    "\tzx.tar.gz",
+    "x.tar.gz",
+    "\tz",
+    "\tz",
+    "z",
+    "x.tar.gzx",
+    "a",
+    "b"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "v": "src/lib/m.py",
+     "path": "a",
+     "n_1": "",
+     "w": "src/lib/m.py"
+    },
+    "args": [
+     "x.tar.gz",
+     "a:b:a"
+    ],
+    "text": "\"$vbc\"${v##/*}\\\" ${path##*}${n_1}a ${w#a*}${#w}${n_1:-${v##*b}\\} }"
+   },
+   "expected": [
+    "src/lib/m.py\"",
+    "a",
+    "src/lib/m.py12/m.py}"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "path": "a:b:a",
+     "n_1": "a",
+     "v": "a b",
+     "w": "a:b:a"
+    },
+    "args": [
+     "src/lib/m.py"
+    ],
+    "text": "-${w-\"$path$*\"${w:-}}$w abc${path:-${#1}$path} ${n_1:+${#v}${w##a*}}$v ${1%*:}"
+   },
+   "expected": [
+    "-a:b:aa:b:a",
+    "abca:b:a",
+    "3a",
+    "b",
+    "src/lib/m.py"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "w": "a b",
+     "path": "a:b:a",
+     "v": "a:b:a"
+    },
+    "args": [
+     "x.tar.gz"
+    ],
+    "text": "a$n_1 \"${w-\\}$*\\}}${2##.*}bc\"\"$patha\" bc"
+   },
+   "expected": [
+    "a",
+    "a bbc",
+    "bc"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "w": "\tz",
+     "v": "a b"
+    },
+    "args": [],
+    "text": "\"$w\"${1#/*}\"${v:-\\}bc}${v}\" $@ ${n_1:-\\}${1+$path\"\"\\}}}$path$w ${2:-\\}$w\\}}"
+   },
+   "expected": [
+    "\tza ba b",
+    "}",
+    "z",
+    "}",
+    "z}"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "v": "*q",
+     "n_1": " a  b "
+    },
+    "args": [],
+    "text": "\"a$n_1\"${v:-} a ${#2}${#1} $path\"$@\"$2"
+   },
+   "expected": [
+    "a a  b *q",
+    "a",
+    "00"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "w": "a",
+     "n_1": "*q",
+     "v": "x.tar.gz",
+     "path": "\tz"
+    },
+    "args": [],
+    "text": "\"$@\" ${v##.*}\\\"${n_1-${2%%*/}x}"
+   },
+   "expected": [
+    "x.tar.gz\"*q"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "n_1": "",
+     "w": "src/lib/m.py",
+     "v": " a  b ",
+     "path": "src/lib/m.py"
+    },
+    "args": [
+     "a b",
+     "*q",
+     ""
+    ],
+    "text": "x ${#w} $1\"$@\" ${path+}${w-a$vbc}"
+   },
+   "expected": [
+    "x",
+    "12",
+    "a",
+    "ba b",
+    "*q",
+    "",
+    "src/lib/m.py"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "n_1": "x.tar.gz",
+     "v": "src/lib/m.py",
+     "path": "a:b:a",
+     "w": "a b"
+    },
+    "args": [
+     " a  b "
+    ],
+    "text": "${path##a*} $w${path}${w:-bc}"
+   },
+   "expected": [
+    "a",
+    "ba:b:aa",
+    "b"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "w": "src/lib/m.py",
+     "n_1": "x.tar.gz",
+     "path": "src/lib/m.py"
+    },
+    "args": [
+     "",
+     "a",
+     "a:b:a"
+    ],
+    "text": "- ${1-\\}\\}} ${n_1##*}"
+   },
+   "expected": [
+    "-"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "w": " a  b ",
+     "v": "a",
+     "path": "a:b:a"
+    },
+    "args": [
+     "x.tar.gz"
+    ],
+    "text": "\"${path:-bc${1##/*}}${w:-${w%?}\\} }\"${path-}\\$"
+   },
+   "expected": [
+    "a:b:a a  b a:b:a$"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "v": " a  b ",
+     "path": "a b",
+     "w": "a:b:a",
+     "n_1": ""
+    },
+    "args": [
+     " a  b "
+    ],
+    "text": "\"$v${1+}\"$v${n_1-$w${#v}${v##?}} \"x${v:-$*${path#*:}$@}${w## *}\"$2$@ \"a${path+}$path\"$w${2:+${1:-$n_1 }a}"
+   },
+   "expected": [
+    " a  b ",
+    "a",
+    "b",
+    "x a  b a:b:a",
+    "a",
+    "b",
+    "aa ba:b:a"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "v": " a  b ",
+     "w": "src/lib/m.py",
+     "path": "a:b:a"
+    },
+    "args": [
+     "",
+     "src/lib/m.py"
+    ],
+    "text": "-${v}$2 \"\" ${path}$path'a  $v' $v${1-\"$1${1##?}-\"}${2-${v:-\"$@\"\"kk\"\\}}}"
+   },
+   "expected": [
+    "-",
+    "a",
+    "b",
+    "src/lib/m.py",
+    "",
+    "a:b:aa:b:aa  $v",
+    "a",
+    "b",
+    "src/lib/m.py"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "w": "x.tar.gz",
+     "n_1": "a:b:a",
+     "v": "*q",
+     "path": "*q"
+    },
+    "args": [],
+    "text": "x${path-\"${path}${2}x\"\"bc\"\\}} ${n_1##*:}${n_1%*/}\\  x -${w##:*}"
+   },
+   "expected": [
+    "x*q",
+    "aa:b:a ",
+    "x",
+    "-x.tar.gz"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "path": "a:b:a",
+     "v": "a b"
+    },
+    "args": [
+     "\tz",
+     "a:b:a",
+     "\tz"
+    ],
+    "text": "\"${v:-\\}-${#n_1}}\"\"${path}\"${v} ${w+}"
+   },
+   "expected": [
+    "a ba:b:aa",
+    "b"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "w": "\tz",
+     "path": " a  b "
+    },
+    "args": [
+     "a b",
+     ""
+    ],
+    "text": "${#2}xa \\\" bc\"$@\""
+   },
+   "expected": [
+    "0xa",
+    "\"",
+    "bca b",
+    ""
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "n_1": "*q",
+     "w": "",
+     "path": "a:b:a",
+     "v": "\tz"
+    },
+    "args": [
+     ""
+    ],
+    "text": "${n_1##.*} \\$ ${2#.*}${1+$v\\} }bc bc-"
+   },
+   "expected": [
+    "*q",
+    "$",
+    "z}",
+    "bc",
+    "bc-"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "n_1": " a  b ",
+     "v": "a:b:a",
+     "w": "*q",
+     "path": "\tz"
+    },
+    "args": [
+     "*q",
+     "",
+     "x.tar.gz"
+    ],
+    "text": "${v:-${#v}\"\\\"\\$bc\"}${2+\"$v${v}-\"$1\"\"}\"\" ${w-${1:+\\}}${2-}${#v}}$n_1"
+   },
+   "expected": [
+    "a:b:aa:b:aa:b:a-*q",
+    "*q",
+    "a",
+    "b"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "path": "a:b:a",
+     "n_1": "a:b:a",
+     "v": "src/lib/m.py",
+     "w": "src/lib/m.py"
+    },
+    "args": [
+     "\tz",
+     "x.tar.gz"
+    ],
+    "text": "\"\"${n_1:-ax}${#n_1} ${2-${w## *}bc$w}\" $v\"${1% *} ${w# *} $1"
+   },
+   "expected": [
+    "a:b:a5",
+    "x.tar.gz src/lib/m.py",
+    "z",
+    "src/lib/m.py",
+    "z"
+   ]
+  },
+  {
+   "input": {
+    "vars": {
+     "w": "",
+     "path": " a  b ",
+     "v": "",
+     "n_1": "a"
+    },
+    "args": [
+     " a  b "
+    ],
+    "text": "bc ${w#*:}${path}'' \"$@\" ${1##*/}${path+${w+x\\$bc}${v+\\}}\\\"}${path:+ -\\}}"
+   },
+   "expected": [
+    "bc",
+    "a",
+    "b",
+    "",
+    " a  b ",
+    "a",
+    "b",
+    "x$bc}\"",
+    "-}"
+   ]
+  }
+ ]
+}

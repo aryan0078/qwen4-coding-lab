@@ -1,0 +1,2604 @@
+{
+ "id": "grid-place",
+ "track": "web",
+ "family": "grid-auto-placement",
+ "author": "@aryan0078",
+ "license": "Apache-2.0",
+ "origin": "Original brief, reference and cases written for this suite with help from Claude Opus 5.6. Expected values were cross-checked with an independent implementation.",
+ "prompt": "Place items on a grid following the CSS Grid auto-placement algorithm.\n\ndata = {\"tracks\": n, \"flow\": \"row\" or \"column\", \"dense\": bool, \"items\": [item, ...]}.\nitem = {\"row\": line or null, \"column\": line or null, \"rows\": span, \"columns\": span}. Lines count from 1, null means auto, and spans are at least 1. Return [row, column], the starting lines of each item in input order.\n\nWith flow \"row\", the grid has n explicit columns, and rows are added as needed. With flow \"column\", everything below applies with rows and columns swapped: n is the number of explicit rows, and columns are added as needed. The rest describes flow \"row\".\n\n1. Items with both lines given are placed there. They may overlap each other.\n2. Items with a given row but auto column are placed next, in input order. Each takes the lowest column where it overlaps no item placed so far. Without dense, it must also start at or after the end of the previous items that this step placed with the same starting row. With dense, that extra condition does not apply. In this step columns are unlimited.\n3. Fix the number of columns: the largest of n, the last column used by any item placed so far, and the last column needed by any remaining item, counting from its given column, or from column 1 if its column is auto.\n4. Place the remaining items in input order, with a cursor that starts at row 1, column 1.\n   Without dense:\n   - Given column: if that column is less than the cursor's column, move the cursor's row down by 1. Set the cursor's column to the given column. Then move the row down until the item overlaps nothing.\n   - Auto column: from the cursor on, try each column in the row while the item still fits within the fixed number of columns, then column 1 of the next row, and so on, until the item overlaps nothing.\n   The item is placed at the cursor, which stays at the item's starting position.\n   With dense, the same, but the cursor returns to row 1, column 1 before each item.\n\nAn item covers all cells of its span, and overlap means sharing any cell. Items from all earlier steps count. An item in step 2 or 4 is never moved later. At most 40 items, with lines up to 20 and spans up to 6.\n\nExample input: {\"tracks\": 4, \"flow\": \"row\", \"dense\": true, \"items\": [{\"row\": null, \"column\": 1, \"rows\": 1, \"columns\": 1}, {\"row\": 2, \"column\": null, \"rows\": 1, \"columns\": 1}, {\"row\": 2, \"column\": 3, \"rows\": 1, \"columns\": 1}]}\nExample output: [[1, 1], [2, 1], [2, 3]]",
+ "reference": "def solve(data):\n    flip = data[\"flow\"] == \"column\"\n    dense = data[\"dense\"]\n    items = []\n    for it in data[\"items\"]:\n        row, col, rows, cols = it[\"row\"], it[\"column\"], it[\"rows\"], it[\"columns\"]\n        items.append((col, row, cols, rows) if flip else (row, col, rows, cols))\n    used = set()\n    place = [None] * len(items)\n\n    def free(r, c, h, w):\n        return all((y, x) not in used for y in range(r, r + h) for x in range(c, c + w))\n\n    def put(i, r, c):\n        _, _, h, w = items[i]\n        used.update((y, x) for y in range(r, r + h) for x in range(c, c + w))\n        place[i] = (r, c)\n\n    for i, (r, c, h, w) in enumerate(items):\n        if r and c:\n            put(i, r, c)\n    after = {}\n    for i, (r, c, h, w) in enumerate(items):\n        if r and not c:\n            x = 1 if dense else after.get(r, 1)\n            while not free(r, x, h, w):\n                x += 1\n            put(i, r, x)\n            after[r] = x + w\n    width = data[\"tracks\"]\n    for i, (r, c, h, w) in enumerate(items):\n        start = place[i][1] if place[i] else c or 1\n        width = max(width, start + w - 1)\n    y = x = 1\n    for i, (r, c, h, w) in enumerate(items):\n        if place[i]:\n            continue\n        if dense:\n            y = x = 1\n        if c:\n            if c < x:\n                y += 1\n            x = c\n            while not free(y, x, h, w):\n                y += 1\n        else:\n            while x + w - 1 > width or not free(y, x, h, w):\n                x += 1\n                if x + w - 1 > width:\n                    y, x = y + 1, 1\n        put(i, y, x)\n    return [[c, r] if flip else [r, c] for r, c in place]\n",
+ "cases": [
+  {
+   "input": {
+    "tracks": 2,
+    "flow": "column",
+    "dense": false,
+    "items": [
+     {
+      "row": 4,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": 1,
+      "rows": 2,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 5,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 2,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     4,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     2,
+     4
+    ],
+    [
+     3,
+     4
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     1,
+     6
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 3,
+    "flow": "row",
+    "dense": true,
+    "items": [
+     {
+      "row": 4,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 2,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 1,
+      "column": 5,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 3,
+      "column": null,
+      "rows": 2,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 3,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     4,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     4
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     5,
+     3
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     6,
+     3
+    ],
+    [
+     2,
+     1
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 5,
+    "flow": "column",
+    "dense": true,
+    "items": [
+     {
+      "row": 3,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 3,
+      "columns": 2
+     },
+     {
+      "row": 1,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 2,
+      "column": 2,
+      "rows": 3,
+      "columns": 2
+     },
+     {
+      "row": 3,
+      "column": null,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": 2,
+      "column": 3,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": 1,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 5,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     3,
+     4
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     4
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     5
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     5,
+     3
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 2,
+    "flow": "row",
+    "dense": false,
+    "items": [
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": 3,
+      "rows": 3,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 4,
+      "column": 1,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": 5,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": 2,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 5,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     5,
+     2
+    ],
+    [
+     6,
+     2
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     7,
+     3
+    ],
+    [
+     7,
+     5
+    ],
+    [
+     2,
+     6
+    ],
+    [
+     2,
+     7
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 2,
+    "flow": "column",
+    "dense": false,
+    "items": [
+     {
+      "row": 1,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": 3,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 2,
+      "columns": 3
+     },
+     {
+      "row": 3,
+      "column": null,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 5,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 5,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": 3,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     1,
+     2
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     3,
+     4
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     2,
+     5
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     5,
+     5
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 4,
+    "flow": "column",
+    "dense": false,
+    "items": [
+     {
+      "row": null,
+      "column": null,
+      "rows": 2,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": 2,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": 5,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 3,
+      "columns": 2
+     },
+     {
+      "row": 2,
+      "column": 3,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     3,
+     4
+    ],
+    [
+     4,
+     3
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     4,
+     7
+    ],
+    [
+     2,
+     5
+    ],
+    [
+     5,
+     7
+    ],
+    [
+     7,
+     3
+    ],
+    [
+     1,
+     8
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     1,
+     10
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 2,
+    "flow": "row",
+    "dense": true,
+    "items": [
+     {
+      "row": 1,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": 5,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": 1,
+      "rows": 3,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 2,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 5,
+      "rows": 3,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     4,
+     3
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     5,
+     5
+    ],
+    [
+     1,
+     6
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 5,
+    "flow": "column",
+    "dense": false,
+    "items": [
+     {
+      "row": 1,
+      "column": null,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 4,
+      "column": 2,
+      "rows": 2,
+      "columns": 3
+     },
+     {
+      "row": 1,
+      "column": 3,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": 3,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": 3,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": null,
+      "rows": 2,
+      "columns": 2
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     1,
+     4
+    ],
+    [
+     6,
+     2
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     4,
+     6
+    ],
+    [
+     4,
+     3
+    ],
+    [
+     3,
+     7
+    ],
+    [
+     2,
+     8
+    ],
+    [
+     3,
+     8
+    ],
+    [
+     2,
+     9
+    ],
+    [
+     7,
+     2
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 5,
+    "flow": "column",
+    "dense": false,
+    "items": [
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": 3,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 4,
+      "column": 2,
+      "rows": 3,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 2,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 4,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     1,
+     3
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     4,
+     4
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     7,
+     2
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     9,
+     2
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 2,
+    "flow": "column",
+    "dense": true,
+    "items": [
+     {
+      "row": 3,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": null,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 3,
+      "column": null,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": 1,
+      "column": null,
+      "rows": 1,
+      "columns": 3
+     }
+    ]
+   },
+   "expected": [
+    [
+     3,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     1,
+     5
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 5,
+    "flow": "row",
+    "dense": true,
+    "items": [
+     {
+      "row": null,
+      "column": 1,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": 2,
+      "column": 5,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 5,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 3,
+      "column": 1,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": 1,
+      "rows": 3,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 2,
+      "columns": 3
+     }
+    ]
+   },
+   "expected": [
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     5
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     7,
+     2
+    ],
+    [
+     4,
+     3
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     8,
+     3
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 4,
+    "flow": "column",
+    "dense": true,
+    "items": [
+     {
+      "row": 2,
+      "column": 1,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": 1,
+      "column": 5,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": null,
+      "rows": 2,
+      "columns": 2
+     },
+     {
+      "row": 1,
+      "column": null,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 3,
+      "column": null,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     2,
+     1
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     1,
+     6
+    ],
+    [
+     1,
+     8
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     3,
+     4
+    ],
+    [
+     3,
+     7
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 2,
+    "flow": "column",
+    "dense": false,
+    "items": [
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 2,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 5,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 2,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": 1,
+      "column": null,
+      "rows": 2,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 2
+     }
+    ]
+   },
+   "expected": [
+    [
+     4,
+     1
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     1,
+     6
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     2,
+     9
+    ],
+    [
+     4,
+     3
+    ],
+    [
+     1,
+     10
+    ],
+    [
+     3,
+     10
+    ],
+    [
+     5,
+     3
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 3,
+    "flow": "column",
+    "dense": true,
+    "items": [
+     {
+      "row": null,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": 3,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 3,
+      "columns": 2
+     },
+     {
+      "row": 3,
+      "column": 2,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     1,
+     4
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     4,
+     4
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     6,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     1,
+     2
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 3,
+    "flow": "row",
+    "dense": true,
+    "items": [
+     {
+      "row": 4,
+      "column": 1,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": 4,
+      "column": 2,
+      "rows": 3,
+      "columns": 3
+     },
+     {
+      "row": 3,
+      "column": 2,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": 1,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     4,
+     1
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     2,
+     4
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     2,
+     5
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 4,
+    "flow": "column",
+    "dense": false,
+    "items": [
+     {
+      "row": null,
+      "column": 2,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": 5,
+      "rows": 2,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 3,
+      "columns": 3
+     },
+     {
+      "row": 2,
+      "column": 3,
+      "rows": 2,
+      "columns": 3
+     },
+     {
+      "row": 1,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": null,
+      "rows": 3,
+      "columns": 3
+     },
+     {
+      "row": 2,
+      "column": 3,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     3,
+     2
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     6,
+     1
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     3,
+     6
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     9,
+     1
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 2,
+    "flow": "row",
+    "dense": false,
+    "items": [
+     {
+      "row": 3,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": 2,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": 1,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 2,
+      "columns": 3
+     },
+     {
+      "row": 3,
+      "column": null,
+      "rows": 3,
+      "columns": 3
+     },
+     {
+      "row": 2,
+      "column": 2,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": 5,
+      "rows": 1,
+      "columns": 2
+     }
+    ]
+   },
+   "expected": [
+    [
+     3,
+     1
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     3,
+     7
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     3,
+     10
+    ],
+    [
+     3,
+     5
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 2,
+    "flow": "row",
+    "dense": true,
+    "items": [
+     {
+      "row": 4,
+      "column": 2,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 3,
+      "columns": 2
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 2,
+      "column": 3,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": 1,
+      "rows": 2,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": 1,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     4,
+     2
+    ],
+    [
+     6,
+     1
+    ],
+    [
+     2,
+     4
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     9,
+     2
+    ],
+    [
+     3,
+     2
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 3,
+    "flow": "row",
+    "dense": false,
+    "items": [
+     {
+      "row": 3,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 3,
+      "columns": 3
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 5,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 2,
+      "columns": 3
+     },
+     {
+      "row": 1,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 3,
+      "columns": 2
+     }
+    ]
+   },
+   "expected": [
+    [
+     3,
+     1
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     2,
+     5
+    ],
+    [
+     5,
+     5
+    ],
+    [
+     8,
+     3
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     9,
+     1
+    ],
+    [
+     10,
+     1
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 3,
+    "flow": "row",
+    "dense": true,
+    "items": [
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": null,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 3,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 2,
+      "columns": 3
+     },
+     {
+      "row": 3,
+      "column": 1,
+      "rows": 2,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 2,
+      "column": 2,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 1,
+      "column": 2,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 2,
+      "columns": 1
+     }
+    ]
+   },
+   "expected": [
+    [
+     1,
+     5
+    ],
+    [
+     4,
+     4
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     8
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     5,
+     1
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 4,
+    "flow": "row",
+    "dense": true,
+    "items": [
+     {
+      "row": null,
+      "column": 2,
+      "rows": 1,
+      "columns": 3
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": 2,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 3,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": 1,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": 2,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 1,
+      "column": 5,
+      "rows": 2,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 5,
+      "rows": 1,
+      "columns": 3
+     }
+    ]
+   },
+   "expected": [
+    [
+     2,
+     2
+    ],
+    [
+     1,
+     6
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     4,
+     5
+    ]
+   ]
+  },
+  {
+   "input": {
+    "tracks": 5,
+    "flow": "row",
+    "dense": true,
+    "items": [
+     {
+      "row": null,
+      "column": null,
+      "rows": 3,
+      "columns": 2
+     },
+     {
+      "row": null,
+      "column": 1,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 2,
+      "columns": 3
+     },
+     {
+      "row": 2,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 4,
+      "column": 2,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 5,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 2
+     },
+     {
+      "row": 4,
+      "column": null,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": null,
+      "column": 3,
+      "rows": 1,
+      "columns": 1
+     },
+     {
+      "row": 3,
+      "column": 2,
+      "rows": 1,
+      "columns": 3
+     }
+    ]
+   },
+   "expected": [
+    [
+     4,
+     3
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     5
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     3,
+     2
+    ]
+   ]
+  }
+ ]
+}

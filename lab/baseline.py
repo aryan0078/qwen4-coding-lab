@@ -37,7 +37,7 @@ def main():
     parser.add_argument("--suite", type=Path, default=bench.CURRENT)
     parser.add_argument("--author", type=bench.public_author, help="Public GitHub handle for shared results")
     args = parser.parse_args()
-    args.max_tokens = 4096
+    args.max_tokens = bench.standard_cap(args.suite.name)
     url = urlsplit(args.base_url)
     if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None
             or url.query or url.fragment):

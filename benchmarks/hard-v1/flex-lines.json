@@ -1,0 +1,2248 @@
+{
+ "id": "flex-lines",
+ "track": "web",
+ "family": "flex-length-resolution",
+ "author": "@aryan0078",
+ "license": "Apache-2.0",
+ "origin": "Original brief, reference and cases written for this suite with help from Claude Opus 5.6. Expected values were cross-checked with an independent implementation.",
+ "prompt": "Compute the exact widths of flex items in a row, following the CSS flexible-length algorithm.\n\ndata = {\"wrap\": bool, \"width\": container width, \"gap\": space between neighbors, \"items\": [item, ...]}.\nitem = {\"basis\", \"grow\", \"shrink\", \"min\", \"max\"}. All are integers of at least 0, and max may be null for no limit. When max is less than min, min wins. There are no margins, borders or padding.\n\nReturn a list of lines. Each line is a list of [numerator, denominator] in lowest terms with a positive denominator, one per item, giving its exact final width. For example, 37.5 is [75, 2] and 40 is [40, 1].\n\nBreaking lines: the hypothetical width of an item is its basis limited by min and max. Without wrap, all items form one line. With wrap, fill lines in order. An item starts a new line when the line already has an item and the hypothetical widths plus gaps, including this item, exceed the container width. A line may therefore hold one item that is too wide.\n\nResolving one line, with the available space being the width minus the gaps in that line:\n1. If the sum of hypothetical widths is less than the available space, use grow factors, otherwise use shrink factors, for the whole line.\n2. Freeze at its hypothetical width every item whose factor is 0, and, when growing, every item whose basis is greater than its hypothetical width, or when shrinking, every item whose basis is less than its hypothetical width.\n3. While unfrozen items remain:\n   a. The free space is the available space minus the final widths of frozen items and the basis of unfrozen items.\n   b. When growing, give each unfrozen item its basis plus a share of the free space in proportion to its grow factor. When shrinking, the share is in proportion to shrink factor times basis, and the free space is negative or zero. If all those products are 0, the items keep their basis.\n   c. Limit every result by min and max. Note each item's change, limited minus unlimited, and add up all the changes of this round.\n   d. If the sum is 0, freeze all items at their limited widths. If it is positive, freeze only the items whose change is positive. If it is negative, freeze only the items whose change is negative. The others stay unfrozen and start again from their basis.\n\nDo not round anywhere, and do not use floating point. At most 40 items, with values up to 10,000.\n\nExample input: {\"wrap\": true, \"width\": 194, \"gap\": 13, \"items\": [{\"basis\": 20, \"grow\": 1, \"shrink\": 2, \"min\": 0, \"max\": 86}, {\"basis\": 50, \"grow\": 3, \"shrink\": 1, \"min\": 40, \"max\": 53}]}\nExample output: [[[86, 1], [53, 1]]]",
+ "reference": "from fractions import Fraction\n\ndef solve(data):\n    width, gap = data[\"width\"], data[\"gap\"]\n\n    def clamp(x, item):\n        if item[\"max\"] is not None:\n            x = min(x, item[\"max\"])\n        return max(x, item[\"min\"])\n\n    lines, line, used = [], [], 0\n    for item in data[\"items\"]:\n        size = clamp(item[\"basis\"], item)\n        if data[\"wrap\"] and line and used + gap + size > width:\n            lines.append(line)\n            line, used = [], 0\n        used += size + (gap if line else 0)\n        line.append(item)\n    lines.append(line)\n\n    def resolve(line):\n        room = width - gap * (len(line) - 1)\n        start = [clamp(i[\"basis\"], i) for i in line]\n        grow = sum(start) < room\n        target = {}\n        for k, i in enumerate(line):\n            if not i[\"grow\" if grow else \"shrink\"] or (i[\"basis\"] > start[k] if grow else i[\"basis\"] < start[k]):\n                target[k] = Fraction(start[k])\n        while len(target) < len(line):\n            loose = [k for k in range(len(line)) if k not in target]\n            left = room - sum(target.values()) - sum(line[k][\"basis\"] for k in loose)\n            share = {k: line[k][\"grow\"] if grow else line[k][\"shrink\"] * line[k][\"basis\"] for k in loose}\n            total = sum(share.values())\n            want = {k: line[k][\"basis\"] + (Fraction(left) * share[k] / total if total else 0) for k in loose}\n            fixed = {k: Fraction(clamp(want[k], line[k])) for k in loose}\n            drift = sum(fixed[k] - want[k] for k in loose)\n            for k in loose:\n                if drift == 0 or (fixed[k] - want[k]) * drift > 0:\n                    target[k] = fixed[k]\n        return [[target[k].numerator, target[k].denominator] for k in range(len(line))]\n\n    return [resolve(line) for line in lines]\n",
+ "cases": [
+  {
+   "input": {
+    "wrap": false,
+    "width": 288,
+    "gap": 5,
+    "items": [
+     {
+      "basis": 0,
+      "grow": 2,
+      "shrink": 3,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 20,
+      "grow": 2,
+      "shrink": 2,
+      "min": 10,
+      "max": 81
+     },
+     {
+      "basis": 50,
+      "grow": 1,
+      "shrink": 0,
+      "min": 0,
+      "max": 29
+     },
+     {
+      "basis": 20,
+      "grow": 2,
+      "shrink": 0,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 37,
+      "grow": 2,
+      "shrink": 2,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 0,
+      "grow": 0,
+      "shrink": 1,
+      "min": 10,
+      "max": null
+     },
+     {
+      "basis": 200,
+      "grow": 3,
+      "shrink": 1,
+      "min": 0,
+      "max": 9
+     },
+     {
+      "basis": 200,
+      "grow": 0,
+      "shrink": 1,
+      "min": 90,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      0,
+      1
+     ],
+     [
+      1700,
+      157
+     ],
+     [
+      29,
+      1
+     ],
+     [
+      20,
+      1
+     ],
+     [
+      3145,
+      157
+     ],
+     [
+      10,
+      1
+     ],
+     [
+      9,
+      1
+     ],
+     [
+      24200,
+      157
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": true,
+    "width": 369,
+    "gap": 13,
+    "items": [
+     {
+      "basis": 200,
+      "grow": 4,
+      "shrink": 0,
+      "min": 90,
+      "max": 163
+     },
+     {
+      "basis": 200,
+      "grow": 2,
+      "shrink": 0,
+      "min": 10,
+      "max": null
+     },
+     {
+      "basis": 37,
+      "grow": 0,
+      "shrink": 1,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 4,
+      "shrink": 1,
+      "min": 0,
+      "max": 72
+     },
+     {
+      "basis": 37,
+      "grow": 4,
+      "shrink": 1,
+      "min": 0,
+      "max": 88
+     },
+     {
+      "basis": 80,
+      "grow": 3,
+      "shrink": 0,
+      "min": 40,
+      "max": null
+     },
+     {
+      "basis": 0,
+      "grow": 2,
+      "shrink": 2,
+      "min": 10,
+      "max": 96
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      163,
+      1
+     ]
+    ],
+    [
+     [
+      234,
+      1
+     ],
+     [
+      37,
+      1
+     ],
+     [
+      72,
+      1
+     ]
+    ],
+    [
+     [
+      88,
+      1
+     ],
+     [
+      185,
+      1
+     ],
+     [
+      70,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": false,
+    "width": 481,
+    "gap": 13,
+    "items": [
+     {
+      "basis": 80,
+      "grow": 4,
+      "shrink": 2,
+      "min": 40,
+      "max": 94
+     },
+     {
+      "basis": 80,
+      "grow": 3,
+      "shrink": 2,
+      "min": 40,
+      "max": 72
+     },
+     {
+      "basis": 130,
+      "grow": 0,
+      "shrink": 1,
+      "min": 90,
+      "max": null
+     },
+     {
+      "basis": 37,
+      "grow": 2,
+      "shrink": 0,
+      "min": 0,
+      "max": 0
+     },
+     {
+      "basis": 50,
+      "grow": 2,
+      "shrink": 2,
+      "min": 0,
+      "max": 48
+     },
+     {
+      "basis": 200,
+      "grow": 1,
+      "shrink": 3,
+      "min": 0,
+      "max": 33
+     },
+     {
+      "basis": 37,
+      "grow": 0,
+      "shrink": 2,
+      "min": 40,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 0,
+      "shrink": 3,
+      "min": 10,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      2536,
+      47
+     ],
+     [
+      2536,
+      47
+     ],
+     [
+      10231,
+      94
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1585,
+      47
+     ],
+     [
+      33,
+      1
+     ],
+     [
+      40,
+      1
+     ],
+     [
+      6253,
+      94
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": false,
+    "width": 387,
+    "gap": 0,
+    "items": [
+     {
+      "basis": 130,
+      "grow": 4,
+      "shrink": 3,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 200,
+      "grow": 1,
+      "shrink": 0,
+      "min": 0,
+      "max": 76
+     },
+     {
+      "basis": 130,
+      "grow": 0,
+      "shrink": 1,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 200,
+      "grow": 0,
+      "shrink": 3,
+      "min": 40,
+      "max": null
+     },
+     {
+      "basis": 80,
+      "grow": 3,
+      "shrink": 2,
+      "min": 10,
+      "max": null
+     },
+     {
+      "basis": 50,
+      "grow": 0,
+      "shrink": 1,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 80,
+      "grow": 2,
+      "shrink": 0,
+      "min": 0,
+      "max": 86
+     },
+     {
+      "basis": 80,
+      "grow": 4,
+      "shrink": 0,
+      "min": 90,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      0,
+      1
+     ],
+     [
+      76,
+      1
+     ],
+     [
+      1183,
+      18
+     ],
+     [
+      40,
+      1
+     ],
+     [
+      10,
+      1
+     ],
+     [
+      455,
+      18
+     ],
+     [
+      80,
+      1
+     ],
+     [
+      90,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": false,
+    "width": 419,
+    "gap": 0,
+    "items": [
+     {
+      "basis": 80,
+      "grow": 2,
+      "shrink": 2,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 20,
+      "grow": 2,
+      "shrink": 2,
+      "min": 40,
+      "max": 42
+     },
+     {
+      "basis": 50,
+      "grow": 0,
+      "shrink": 1,
+      "min": 0,
+      "max": 56
+     },
+     {
+      "basis": 80,
+      "grow": 4,
+      "shrink": 2,
+      "min": 10,
+      "max": 30
+     },
+     {
+      "basis": 0,
+      "grow": 3,
+      "shrink": 0,
+      "min": 90,
+      "max": 96
+     },
+     {
+      "basis": 50,
+      "grow": 2,
+      "shrink": 1,
+      "min": 40,
+      "max": 81
+     },
+     {
+      "basis": 50,
+      "grow": 2,
+      "shrink": 0,
+      "min": 40,
+      "max": 56
+     },
+     {
+      "basis": 50,
+      "grow": 4,
+      "shrink": 3,
+      "min": 90,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      288,
+      7
+     ],
+     [
+      40,
+      1
+     ],
+     [
+      265,
+      7
+     ],
+     [
+      30,
+      1
+     ],
+     [
+      90,
+      1
+     ],
+     [
+      40,
+      1
+     ],
+     [
+      50,
+      1
+     ],
+     [
+      90,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": false,
+    "width": 298,
+    "gap": 10,
+    "items": [
+     {
+      "basis": 0,
+      "grow": 0,
+      "shrink": 0,
+      "min": 10,
+      "max": null
+     },
+     {
+      "basis": 37,
+      "grow": 0,
+      "shrink": 3,
+      "min": 40,
+      "max": null
+     },
+     {
+      "basis": 80,
+      "grow": 1,
+      "shrink": 1,
+      "min": 10,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 3,
+      "shrink": 2,
+      "min": 0,
+      "max": 52
+     },
+     {
+      "basis": 50,
+      "grow": 1,
+      "shrink": 2,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 80,
+      "grow": 2,
+      "shrink": 0,
+      "min": 90,
+      "max": null
+     },
+     {
+      "basis": 200,
+      "grow": 2,
+      "shrink": 3,
+      "min": 10,
+      "max": 99
+     },
+     {
+      "basis": 37,
+      "grow": 3,
+      "shrink": 1,
+      "min": 0,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      10,
+      1
+     ],
+     [
+      40,
+      1
+     ],
+     [
+      6880,
+      159
+     ],
+     [
+      1690,
+      159
+     ],
+     [
+      650,
+      159
+     ],
+     [
+      90,
+      1
+     ],
+     [
+      10,
+      1
+     ],
+     [
+      3182,
+      159
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": false,
+    "width": 427,
+    "gap": 0,
+    "items": [
+     {
+      "basis": 50,
+      "grow": 3,
+      "shrink": 2,
+      "min": 0,
+      "max": 30
+     },
+     {
+      "basis": 200,
+      "grow": 3,
+      "shrink": 0,
+      "min": 90,
+      "max": 121
+     },
+     {
+      "basis": 200,
+      "grow": 0,
+      "shrink": 3,
+      "min": 10,
+      "max": null
+     },
+     {
+      "basis": 20,
+      "grow": 1,
+      "shrink": 0,
+      "min": 40,
+      "max": 45
+     },
+     {
+      "basis": 80,
+      "grow": 4,
+      "shrink": 2,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 50,
+      "grow": 3,
+      "shrink": 1,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 3,
+      "shrink": 1,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 37,
+      "grow": 3,
+      "shrink": 2,
+      "min": 0,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      13800,
+      557
+     ],
+     [
+      121,
+      1
+     ],
+     [
+      27100,
+      557
+     ],
+     [
+      40,
+      1
+     ],
+     [
+      22080,
+      557
+     ],
+     [
+      20825,
+      557
+     ],
+     [
+      54145,
+      557
+     ],
+     [
+      10212,
+      557
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": true,
+    "width": 257,
+    "gap": 13,
+    "items": [
+     {
+      "basis": 20,
+      "grow": 0,
+      "shrink": 1,
+      "min": 90,
+      "max": 97
+     },
+     {
+      "basis": 80,
+      "grow": 4,
+      "shrink": 2,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 2,
+      "shrink": 0,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 2,
+      "shrink": 1,
+      "min": 10,
+      "max": null
+     },
+     {
+      "basis": 20,
+      "grow": 2,
+      "shrink": 3,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 37,
+      "grow": 1,
+      "shrink": 3,
+      "min": 90,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 3,
+      "shrink": 3,
+      "min": 0,
+      "max": 11
+     },
+     {
+      "basis": 130,
+      "grow": 0,
+      "shrink": 2,
+      "min": 90,
+      "max": 117
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      90,
+      1
+     ],
+     [
+      154,
+      1
+     ]
+    ],
+    [
+     [
+      257,
+      1
+     ]
+    ],
+    [
+     [
+      177,
+      1
+     ],
+     [
+      67,
+      1
+     ]
+    ],
+    [
+     [
+      103,
+      1
+     ],
+     [
+      11,
+      1
+     ],
+     [
+      117,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": true,
+    "width": 114,
+    "gap": 13,
+    "items": [
+     {
+      "basis": 20,
+      "grow": 0,
+      "shrink": 2,
+      "min": 10,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 3,
+      "shrink": 2,
+      "min": 40,
+      "max": 93
+     },
+     {
+      "basis": 50,
+      "grow": 2,
+      "shrink": 0,
+      "min": 40,
+      "max": 45
+     },
+     {
+      "basis": 130,
+      "grow": 4,
+      "shrink": 0,
+      "min": 0,
+      "max": 30
+     },
+     {
+      "basis": 50,
+      "grow": 1,
+      "shrink": 0,
+      "min": 90,
+      "max": 130
+     },
+     {
+      "basis": 37,
+      "grow": 4,
+      "shrink": 0,
+      "min": 90,
+      "max": 65
+     },
+     {
+      "basis": 0,
+      "grow": 4,
+      "shrink": 3,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 37,
+      "grow": 3,
+      "shrink": 1,
+      "min": 0,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      20,
+      1
+     ]
+    ],
+    [
+     [
+      93,
+      1
+     ]
+    ],
+    [
+     [
+      45,
+      1
+     ],
+     [
+      30,
+      1
+     ]
+    ],
+    [
+     [
+      114,
+      1
+     ]
+    ],
+    [
+     [
+      90,
+      1
+     ],
+     [
+      11,
+      1
+     ]
+    ],
+    [
+     [
+      114,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": true,
+    "width": 236,
+    "gap": 0,
+    "items": [
+     {
+      "basis": 200,
+      "grow": 3,
+      "shrink": 3,
+      "min": 0,
+      "max": 40
+     },
+     {
+      "basis": 200,
+      "grow": 2,
+      "shrink": 3,
+      "min": 90,
+      "max": 92
+     },
+     {
+      "basis": 80,
+      "grow": 3,
+      "shrink": 3,
+      "min": 90,
+      "max": null
+     },
+     {
+      "basis": 20,
+      "grow": 4,
+      "shrink": 2,
+      "min": 10,
+      "max": 56
+     },
+     {
+      "basis": 37,
+      "grow": 1,
+      "shrink": 3,
+      "min": 40,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 2,
+      "shrink": 1,
+      "min": 10,
+      "max": 11
+     },
+     {
+      "basis": 0,
+      "grow": 4,
+      "shrink": 0,
+      "min": 90,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 2,
+      "shrink": 3,
+      "min": 10,
+      "max": 89
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      40,
+      1
+     ],
+     [
+      92,
+      1
+     ],
+     [
+      104,
+      1
+     ]
+    ],
+    [
+     [
+      56,
+      1
+     ],
+     [
+      317,
+      5
+     ],
+     [
+      11,
+      1
+     ],
+     [
+      528,
+      5
+     ]
+    ],
+    [
+     [
+      89,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": false,
+    "width": 339,
+    "gap": 5,
+    "items": [
+     {
+      "basis": 80,
+      "grow": 1,
+      "shrink": 3,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 50,
+      "grow": 3,
+      "shrink": 2,
+      "min": 40,
+      "max": null
+     },
+     {
+      "basis": 80,
+      "grow": 1,
+      "shrink": 0,
+      "min": 0,
+      "max": 16
+     },
+     {
+      "basis": 0,
+      "grow": 1,
+      "shrink": 2,
+      "min": 40,
+      "max": null
+     },
+     {
+      "basis": 0,
+      "grow": 2,
+      "shrink": 0,
+      "min": 0,
+      "max": 45
+     },
+     {
+      "basis": 200,
+      "grow": 4,
+      "shrink": 3,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 50,
+      "grow": 0,
+      "shrink": 1,
+      "min": 40,
+      "max": 66
+     },
+     {
+      "basis": 37,
+      "grow": 4,
+      "shrink": 2,
+      "min": 40,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      3232,
+      89
+     ],
+     [
+      40,
+      1
+     ],
+     [
+      16,
+      1
+     ],
+     [
+      40,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      8080,
+      89
+     ],
+     [
+      3640,
+      89
+     ],
+     [
+      40,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": false,
+    "width": 324,
+    "gap": 0,
+    "items": [
+     {
+      "basis": 37,
+      "grow": 0,
+      "shrink": 2,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 0,
+      "grow": 3,
+      "shrink": 3,
+      "min": 90,
+      "max": 18
+     },
+     {
+      "basis": 80,
+      "grow": 4,
+      "shrink": 1,
+      "min": 10,
+      "max": 98
+     },
+     {
+      "basis": 50,
+      "grow": 2,
+      "shrink": 2,
+      "min": 0,
+      "max": 67
+     },
+     {
+      "basis": 50,
+      "grow": 0,
+      "shrink": 3,
+      "min": 40,
+      "max": 63
+     },
+     {
+      "basis": 80,
+      "grow": 3,
+      "shrink": 0,
+      "min": 0,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      2738,
+      127
+     ],
+     [
+      90,
+      1
+     ],
+     [
+      8040,
+      127
+     ],
+     [
+      3700,
+      127
+     ],
+     [
+      40,
+      1
+     ],
+     [
+      80,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": true,
+    "width": 119,
+    "gap": 13,
+    "items": [
+     {
+      "basis": 20,
+      "grow": 2,
+      "shrink": 3,
+      "min": 0,
+      "max": 68
+     },
+     {
+      "basis": 0,
+      "grow": 3,
+      "shrink": 3,
+      "min": 40,
+      "max": null
+     },
+     {
+      "basis": 50,
+      "grow": 2,
+      "shrink": 2,
+      "min": 40,
+      "max": null
+     },
+     {
+      "basis": 37,
+      "grow": 1,
+      "shrink": 0,
+      "min": 0,
+      "max": 49
+     },
+     {
+      "basis": 50,
+      "grow": 0,
+      "shrink": 3,
+      "min": 10,
+      "max": 5
+     },
+     {
+      "basis": 80,
+      "grow": 3,
+      "shrink": 0,
+      "min": 0,
+      "max": 35
+     },
+     {
+      "basis": 0,
+      "grow": 4,
+      "shrink": 3,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 0,
+      "grow": 2,
+      "shrink": 3,
+      "min": 0,
+      "max": 12
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      272,
+      5
+     ],
+     [
+      258,
+      5
+     ]
+    ],
+    [
+     [
+      188,
+      3
+     ],
+     [
+      130,
+      3
+     ]
+    ],
+    [
+     [
+      10,
+      1
+     ],
+     [
+      35,
+      1
+     ],
+     [
+      70,
+      3
+     ],
+     [
+      35,
+      3
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": true,
+    "width": 93,
+    "gap": 5,
+    "items": [
+     {
+      "basis": 20,
+      "grow": 1,
+      "shrink": 3,
+      "min": 0,
+      "max": 24
+     },
+     {
+      "basis": 20,
+      "grow": 4,
+      "shrink": 0,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 37,
+      "grow": 3,
+      "shrink": 0,
+      "min": 10,
+      "max": null
+     },
+     {
+      "basis": 0,
+      "grow": 2,
+      "shrink": 2,
+      "min": 10,
+      "max": null
+     },
+     {
+      "basis": 80,
+      "grow": 2,
+      "shrink": 3,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 1,
+      "shrink": 0,
+      "min": 40,
+      "max": 79
+     },
+     {
+      "basis": 80,
+      "grow": 0,
+      "shrink": 2,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 3,
+      "shrink": 3,
+      "min": 0,
+      "max": 5
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      83,
+      4
+     ],
+     [
+      23,
+      1
+     ],
+     [
+      157,
+      4
+     ]
+    ],
+    [
+     [
+      93,
+      1
+     ]
+    ],
+    [
+     [
+      93,
+      1
+     ]
+    ],
+    [
+     [
+      79,
+      1
+     ]
+    ],
+    [
+     [
+      80,
+      1
+     ],
+     [
+      5,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": true,
+    "width": 299,
+    "gap": 13,
+    "items": [
+     {
+      "basis": 200,
+      "grow": 3,
+      "shrink": 1,
+      "min": 90,
+      "max": 28
+     },
+     {
+      "basis": 37,
+      "grow": 0,
+      "shrink": 3,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 200,
+      "grow": 4,
+      "shrink": 2,
+      "min": 40,
+      "max": 70
+     },
+     {
+      "basis": 20,
+      "grow": 1,
+      "shrink": 1,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 200,
+      "grow": 0,
+      "shrink": 3,
+      "min": 40,
+      "max": 32
+     },
+     {
+      "basis": 20,
+      "grow": 4,
+      "shrink": 0,
+      "min": 0,
+      "max": 43
+     },
+     {
+      "basis": 0,
+      "grow": 2,
+      "shrink": 3,
+      "min": 40,
+      "max": 14
+     },
+     {
+      "basis": 200,
+      "grow": 2,
+      "shrink": 3,
+      "min": 10,
+      "max": 34
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      90,
+      1
+     ],
+     [
+      37,
+      1
+     ],
+     [
+      70,
+      1
+     ],
+     [
+      63,
+      1
+     ]
+    ],
+    [
+     [
+      40,
+      1
+     ],
+     [
+      43,
+      1
+     ],
+     [
+      40,
+      1
+     ],
+     [
+      34,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": true,
+    "width": 182,
+    "gap": 5,
+    "items": [
+     {
+      "basis": 20,
+      "grow": 1,
+      "shrink": 2,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 0,
+      "grow": 2,
+      "shrink": 3,
+      "min": 90,
+      "max": 153
+     },
+     {
+      "basis": 130,
+      "grow": 4,
+      "shrink": 2,
+      "min": 10,
+      "max": 45
+     },
+     {
+      "basis": 130,
+      "grow": 3,
+      "shrink": 1,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 0,
+      "grow": 2,
+      "shrink": 1,
+      "min": 90,
+      "max": null
+     },
+     {
+      "basis": 20,
+      "grow": 1,
+      "shrink": 1,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 0,
+      "grow": 0,
+      "shrink": 0,
+      "min": 10,
+      "max": 91
+     },
+     {
+      "basis": 50,
+      "grow": 1,
+      "shrink": 2,
+      "min": 10,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      37,
+      1
+     ],
+     [
+      90,
+      1
+     ],
+     [
+      45,
+      1
+     ]
+    ],
+    [
+     [
+      182,
+      1
+     ]
+    ],
+    [
+     [
+      284,
+      3
+     ],
+     [
+      202,
+      3
+     ],
+     [
+      10,
+      1
+     ]
+    ],
+    [
+     [
+      182,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": false,
+    "width": 338,
+    "gap": 0,
+    "items": [
+     {
+      "basis": 20,
+      "grow": 4,
+      "shrink": 0,
+      "min": 10,
+      "max": 56
+     },
+     {
+      "basis": 50,
+      "grow": 0,
+      "shrink": 0,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 200,
+      "grow": 4,
+      "shrink": 2,
+      "min": 40,
+      "max": 22
+     },
+     {
+      "basis": 80,
+      "grow": 1,
+      "shrink": 1,
+      "min": 10,
+      "max": null
+     },
+     {
+      "basis": 200,
+      "grow": 4,
+      "shrink": 0,
+      "min": 0,
+      "max": 78
+     },
+     {
+      "basis": 37,
+      "grow": 0,
+      "shrink": 2,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 50,
+      "grow": 3,
+      "shrink": 3,
+      "min": 0,
+      "max": 53
+     },
+     {
+      "basis": 80,
+      "grow": 1,
+      "shrink": 2,
+      "min": 10,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      20,
+      1
+     ],
+     [
+      50,
+      1
+     ],
+     [
+      40,
+      1
+     ],
+     [
+      1835,
+      29
+     ],
+     [
+      78,
+      1
+     ],
+     [
+      4995,
+      232
+     ],
+     [
+      4325,
+      232
+     ],
+     [
+      1350,
+      29
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": true,
+    "width": 239,
+    "gap": 5,
+    "items": [
+     {
+      "basis": 37,
+      "grow": 3,
+      "shrink": 2,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 50,
+      "grow": 3,
+      "shrink": 2,
+      "min": 40,
+      "max": null
+     },
+     {
+      "basis": 37,
+      "grow": 4,
+      "shrink": 1,
+      "min": 0,
+      "max": 43
+     },
+     {
+      "basis": 50,
+      "grow": 4,
+      "shrink": 3,
+      "min": 10,
+      "max": 75
+     },
+     {
+      "basis": 130,
+      "grow": 2,
+      "shrink": 2,
+      "min": 40,
+      "max": 50
+     },
+     {
+      "basis": 80,
+      "grow": 3,
+      "shrink": 0,
+      "min": 90,
+      "max": 153
+     },
+     {
+      "basis": 130,
+      "grow": 2,
+      "shrink": 0,
+      "min": 90,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 3,
+      "shrink": 2,
+      "min": 0,
+      "max": 31
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      251,
+      5
+     ],
+     [
+      316,
+      5
+     ],
+     [
+      43,
+      1
+     ],
+     [
+      338,
+      5
+     ]
+    ],
+    [
+     [
+      50,
+      1
+     ],
+     [
+      153,
+      1
+     ]
+    ],
+    [
+     [
+      203,
+      1
+     ],
+     [
+      31,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": false,
+    "width": 439,
+    "gap": 13,
+    "items": [
+     {
+      "basis": 0,
+      "grow": 4,
+      "shrink": 3,
+      "min": 10,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 0,
+      "shrink": 1,
+      "min": 40,
+      "max": 100
+     },
+     {
+      "basis": 37,
+      "grow": 1,
+      "shrink": 2,
+      "min": 0,
+      "max": 59
+     },
+     {
+      "basis": 50,
+      "grow": 0,
+      "shrink": 1,
+      "min": 40,
+      "max": null
+     },
+     {
+      "basis": 200,
+      "grow": 3,
+      "shrink": 3,
+      "min": 90,
+      "max": 32
+     },
+     {
+      "basis": 0,
+      "grow": 3,
+      "shrink": 2,
+      "min": 10,
+      "max": 100
+     },
+     {
+      "basis": 20,
+      "grow": 2,
+      "shrink": 1,
+      "min": 90,
+      "max": 102
+     },
+     {
+      "basis": 37,
+      "grow": 4,
+      "shrink": 1,
+      "min": 10,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      10,
+      1
+     ],
+     [
+      18850,
+      241
+     ],
+     [
+      1813,
+      241
+     ],
+     [
+      40,
+      1
+     ],
+     [
+      90,
+      1
+     ],
+     [
+      10,
+      1
+     ],
+     [
+      90,
+      1
+     ],
+     [
+      5365,
+      241
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": true,
+    "width": 250,
+    "gap": 0,
+    "items": [
+     {
+      "basis": 37,
+      "grow": 2,
+      "shrink": 3,
+      "min": 90,
+      "max": 84
+     },
+     {
+      "basis": 130,
+      "grow": 3,
+      "shrink": 2,
+      "min": 0,
+      "max": 0
+     },
+     {
+      "basis": 130,
+      "grow": 3,
+      "shrink": 0,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 0,
+      "grow": 4,
+      "shrink": 1,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 130,
+      "grow": 0,
+      "shrink": 3,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 80,
+      "grow": 3,
+      "shrink": 1,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 20,
+      "grow": 0,
+      "shrink": 1,
+      "min": 90,
+      "max": null
+     },
+     {
+      "basis": 20,
+      "grow": 3,
+      "shrink": 2,
+      "min": 90,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      90,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1000,
+      7
+     ],
+     [
+      120,
+      7
+     ]
+    ],
+    [
+     [
+      130,
+      1
+     ],
+     [
+      120,
+      1
+     ]
+    ],
+    [
+     [
+      90,
+      1
+     ],
+     [
+      160,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": true,
+    "width": 355,
+    "gap": 5,
+    "items": [
+     {
+      "basis": 80,
+      "grow": 3,
+      "shrink": 0,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 0,
+      "grow": 1,
+      "shrink": 2,
+      "min": 40,
+      "max": 77
+     },
+     {
+      "basis": 50,
+      "grow": 0,
+      "shrink": 1,
+      "min": 40,
+      "max": null
+     },
+     {
+      "basis": 80,
+      "grow": 0,
+      "shrink": 2,
+      "min": 0,
+      "max": 80
+     },
+     {
+      "basis": 80,
+      "grow": 1,
+      "shrink": 0,
+      "min": 90,
+      "max": null
+     },
+     {
+      "basis": 20,
+      "grow": 1,
+      "shrink": 0,
+      "min": 0,
+      "max": 17
+     },
+     {
+      "basis": 50,
+      "grow": 0,
+      "shrink": 2,
+      "min": 90,
+      "max": null
+     },
+     {
+      "basis": 50,
+      "grow": 4,
+      "shrink": 0,
+      "min": 0,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      170,
+      1
+     ],
+     [
+      40,
+      1
+     ],
+     [
+      50,
+      1
+     ],
+     [
+      80,
+      1
+     ]
+    ],
+    [
+     [
+      503,
+      5
+     ],
+     [
+      17,
+      1
+     ],
+     [
+      90,
+      1
+     ],
+     [
+      662,
+      5
+     ]
+    ]
+   ]
+  },
+  {
+   "input": {
+    "wrap": true,
+    "width": 403,
+    "gap": 5,
+    "items": [
+     {
+      "basis": 130,
+      "grow": 2,
+      "shrink": 0,
+      "min": 0,
+      "max": null
+     },
+     {
+      "basis": 50,
+      "grow": 4,
+      "shrink": 3,
+      "min": 0,
+      "max": 84
+     },
+     {
+      "basis": 130,
+      "grow": 4,
+      "shrink": 1,
+      "min": 10,
+      "max": 19
+     },
+     {
+      "basis": 200,
+      "grow": 3,
+      "shrink": 0,
+      "min": 0,
+      "max": 54
+     },
+     {
+      "basis": 0,
+      "grow": 2,
+      "shrink": 2,
+      "min": 0,
+      "max": 40
+     },
+     {
+      "basis": 200,
+      "grow": 3,
+      "shrink": 0,
+      "min": 90,
+      "max": null
+     },
+     {
+      "basis": 200,
+      "grow": 1,
+      "shrink": 1,
+      "min": 40,
+      "max": null
+     }
+    ]
+   },
+   "expected": [
+    [
+     [
+      186,
+      1
+     ],
+     [
+      84,
+      1
+     ],
+     [
+      19,
+      1
+     ],
+     [
+      54,
+      1
+     ],
+     [
+      40,
+      1
+     ]
+    ],
+    [
+     [
+      403,
+      1
+     ]
+    ],
+    [
+     [
+      403,
+      1
+     ]
+    ]
+   ]
+  }
+ ]
+}
