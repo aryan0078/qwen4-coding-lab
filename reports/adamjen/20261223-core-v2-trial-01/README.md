@@ -25,7 +25,7 @@ Requires Docker (`python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8
 ## Settings
 
 - Suite core-v2, 4,096 max tokens per call, single-python-fence-v1 extraction, workers 2 (engine batch slots), temperature default.
-- Model: [ukisai/Swift-Qwen4-35B-A3B](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B) (UD-Q4_K_M GGUF, swift trunk40 build) on Strata q4-lite 0.1.77 via llama-swap, 1x RTX 3090.
+- Model: [ukisai/Swift-Qwen4-35B-A3B](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B) (UD-Q4_K_M GGUF, swift trunk40 build, filename `swift-qwen4-35b-a3b-trunk40.gguf`; HF source repo/revision unconfirmed) on Strata q4-lite 0.1.77 via llama-swap, 1x RTX 3090.
 - Engine thinking: chat-template default (no reasoning_effort override in this run).
 - Inference wall: 147.4 s.
 
@@ -44,6 +44,13 @@ Requires Docker (`python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8
 - Single attempt per task; no paired Opus comparison; hardware and model variant differ from the lab reference machine (2x RTX 3060, QEngine, Unbound v1.4 A-KF), so this is not a matched replication. Our candidate is the Swift derivative [ukisai/Swift-Qwen4-35B-A3B](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B), not stock Qwen4 or Unbound.
 - Exact model comparison: **ours** = ukisai/Swift-Qwen4-35B-A3B, UD-Q4_K_M GGUF (swift trunk40 build), Strata q4-lite 0.1.77, 1x RTX 3090. **Lab reference (14/18)** = jfiekdjdk/Qwen4-35B-A3B-Unbound-v1.4-QEngine-AKF, GPTQ 8-bit, QEngine v2.4.0, 2x RTX 3060 (per that checkpoint's HF tags: gptq, 8-bit, qengine). Quant, runtime and weight variant all differ; base architecture (Qwen4-35B-A3B MoE) and suite/token budget are identical.
 - Workers 2 vs the reference's 4 (engine slot limit).
+
+## Correction by adamjen (2026-12-23)
+
+Corrects the two open items from the maintainer review, superseding the maintainer-note guesses below.
+
+- **Harness commit:** confirmed `8339f0adf3073bdab7e82af6ad82af9a7b700ed8` (landed 2026-12-22 17:56 +0530 = 12:26Z; this run started 12:27Z). The `1df8a73...` hash in the original `credit.json` was wrong; the run was on a clean checkout of `8339f0a`.
+- **Model file:** filename confirmed from the local model directory: `swift-qwen4-35b-a3b-trunk40.gguf` (UD-Q4_K_M, trunk40). The HF source repo and revision are **unconfirmed** — no download record was found locally, so they are not guessed here. The linked `ukisai/Swift-Qwen4-35B-A3B` repository is the model family page, not the GGUF source.
 
 ## Credits
 

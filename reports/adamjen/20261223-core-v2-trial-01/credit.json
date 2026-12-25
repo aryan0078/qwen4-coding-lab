@@ -1,8 +1,8 @@
 {
   "name": "adamjen",
-  "model": "ukisai/Swift-Qwen4-35B-A3B (UD-Q4_K_M GGUF, swift trunk40 build; https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B)",
+  "model": "ukisai/Swift-Qwen4-35B-A3B (UD-Q4_K_M GGUF, swift trunk40 build, filename swift-qwen4-35b-a3b-trunk40.gguf; HF source repo/revision unconfirmed; https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B)",
   "hardware": "1x NVIDIA RTX 3090 (24 GiB), 93 GiB system RAM (~40 GiB usable)",
   "runtime": "Strata q4-lite 0.1.77 via llama-swap",
-  "commit": "1df8a73a8372c9ad156707eee09ea04bf4e6db81",
+  "commit": "8339f0adf3073bdab7e82af6ad82af9a7b700ed8",
   "ai_assistance": "pi coding agent (session model Swift-Qwen4-35B-A3B-Q4_K_M) ran the protocol and prepared this report; Adam Jenner reviewed and approved the submission"
 }
